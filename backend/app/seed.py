@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database import Base, SessionLocal, engine
+from app.services.feasibility import get_today_ist, run_feasibility_check
 from app.models import (
     BillOfMaterial,
     Customer,
@@ -555,9 +556,9 @@ def seed_database(db: Session) -> bool:
         Inventory(
             item_type="product",
             product_id=products["BOX-PZA-E"].id,
-            quantity_on_hand=Decimal("2500.0000"),
-            quantity_reserved=Decimal("800.0000"),
-            reorder_level=Decimal("1000.0000"),
+            quantity_on_hand=Decimal("300.0000"),
+            quantity_reserved=Decimal("200.0000"),
+            reorder_level=Decimal("250.0000"),
             warehouse_location="FG-ZONE-3",
         ),
         Inventory(
@@ -689,8 +690,8 @@ def seed_database(db: Session) -> bool:
     db.flush()
     customers = {c.name: c for c in customers_data}
 
-    # 9. Orders & Order Items
-    today = date.today()
+    # 9. Orders & Order Items (all due dates relative to Asia/Kolkata today — weekday-independent)
+    today = get_today_ist()
     order_specs = [
         {
             "order_number": "ORD-2026-1001",
@@ -759,8 +760,8 @@ def seed_database(db: Session) -> bool:
             "due_date": today + timedelta(days=14),
             "status": OrderStatus.RECEIVED,
             "priority": "normal",
-            "notes": "Auto-ingested from email inquiry; ready for feasibility check.",
-            "items": [("BOX-RSC-3P", 3000), ("BOX-DW-5P", 400)],
+            "notes": "Large export order — demonstrates MATERIAL_SHORTAGE.",
+            "items": [("BOX-DW-5P", 5000)],
         },
         {
             "order_number": "ORD-2026-1008",
@@ -771,6 +772,28 @@ def seed_database(db: Session) -> bool:
             "priority": "low",
             "notes": "Waiting on confirmed order quantity for 5-ply export cartons.",
             "items": [("BOX-DW-5P", 100)],
+        },
+        {
+            "order_number": "ORD-2026-1009",
+            "customer": "UrbanLoom Apparel",
+            "order_date": today,
+            "due_date": today + timedelta(days=5),
+            "status": OrderStatus.RECEIVED,
+            "priority": "normal",
+            "notes": "Small D2C mailer order — demonstrates FROM_STOCK.",
+            "items": [("BOX-MLR-E", 200)],
+        },
+        {
+            "order_number": "ORD-2026-1010",
+            "customer": "FreshBite Foods Pvt. Ltd.",
+            "order_date": today,
+            "due_date": today + timedelta(days=10),
+            "delivery_city": "Nashik",
+            "delivery_city_source": "extracted",
+            "status": OrderStatus.RECEIVED,
+            "priority": "normal",
+            "notes": "500 pizza box demo order — demonstrates CAN_PRODUCE on every weekday.",
+            "items": [("BOX-PZA-E", 500)],
         },
     ]
 
@@ -798,8 +821,8 @@ def seed_database(db: Session) -> bool:
             customer_id=customers[spec["customer"]].id,
             order_date=spec["order_date"],
             due_date=spec["due_date"],
-            delivery_city=customers[spec["customer"]].city,
-            delivery_city_source="assumed",
+            delivery_city=spec.get("delivery_city", customers[spec["customer"]].city),
+            delivery_city_source=spec.get("delivery_city_source", "assumed"),
             status=spec["status"].value,
             priority=spec["priority"],
             total_amount=total_amount,
@@ -940,6 +963,11 @@ def seed_database(db: Session) -> bool:
     db.add_all(bookings)
 
     db.commit()
+
+    # 12. Run initial pure-Python feasibility checks on seeded 'received' orders
+    for ord_num in ("ORD-2026-1007", "ORD-2026-1009", "ORD-2026-1010"):
+        run_feasibility_check(db, orders_by_number[ord_num].id, reference_date=today)
+
     return True
 
 

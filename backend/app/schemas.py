@@ -29,6 +29,18 @@ class OrderItemRead(BaseModel):
     line_total: Decimal
 
 
+class FeasibilityCheckRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    order_id: int
+    result: str
+    reasons: list[str]
+    summary: str
+    details_json: dict[str, Any]
+    checked_at: datetime
+
+
 class OrderRead(BaseModel):
     id: int
     order_number: str
@@ -44,6 +56,7 @@ class OrderRead(BaseModel):
     notes: str | None
     created_at: datetime
     items: list[OrderItemRead]
+    feasibility: FeasibilityCheckRead | None = None
 
 
 class OrderMessageRead(BaseModel):

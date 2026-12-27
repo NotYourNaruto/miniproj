@@ -300,6 +300,9 @@ class Order(Base):
     machine_bookings: Mapped[list[MachineBooking]] = relationship(
         back_populates="order", cascade="all, delete-orphan"
     )
+    feasibility_checks: Mapped[list[OrderFeasibilityCheck]] = relationship(
+        back_populates="order", cascade="all, delete-orphan", order_by="OrderFeasibilityCheck.id.desc()"
+    )
 
 
 class OrderItem(Base):
@@ -390,3 +393,26 @@ class AppState(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
+
+
+FEASIBILITY_RESULTS = ("FROM_STOCK", "CAN_PRODUCE", "MATERIAL_SHORTAGE", "CAPACITY_SHORTAGE")
+FEASIBILITY_CHECK_SQL = "result IN (" + ", ".join(f"'{r}'" for r in FEASIBILITY_RESULTS) + ")"
+
+
+class OrderFeasibilityCheck(Base):
+    __tablename__ = "order_feasibility_checks"
+    __table_args__ = (
+        CheckConstraint(FEASIBILITY_CHECK_SQL, name="ck_feasibility_result"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    result: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    reasons: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    order: Mapped[Order] = relationship(back_populates="feasibility_checks")

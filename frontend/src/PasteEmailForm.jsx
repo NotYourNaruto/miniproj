@@ -6,7 +6,7 @@ const SAMPLE_PRESETS = [
     sender_email: "buyer@nashikpizza.example",
     sender_name: "Nashik Pizza Co.",
     subject: "Urgent box order",
-    body: "500 pizza box, Friday tak, Nashik delivery",
+    body: "500 pizza box, 10 din mein, Nashik delivery",
   },
   {
     label: "Known customer",
@@ -35,7 +35,7 @@ export default function PasteEmailForm({ onSubmitted }) {
   const [senderEmail, setSenderEmail] = useState("buyer@nashikpizza.example");
   const [senderName, setSenderName] = useState("");
   const [subject, setSubject] = useState("Box order");
-  const [body, setBody] = useState("500 pizza box, Friday tak, Nashik delivery");
+  const [body, setBody] = useState("500 pizza box, 10 din mein, Nashik delivery");
   const [inReplyTo, setInReplyTo] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState(null);
@@ -131,7 +131,7 @@ export default function PasteEmailForm({ onSubmitted }) {
             required
             value={body}
             onChange={(e) => setBody(e.target.value)}
-            placeholder="500 pizza box, Friday tak, Nashik delivery"
+            placeholder="500 pizza box, 10 din mein, Nashik delivery"
           />
         </div>
         <div className="form-group">

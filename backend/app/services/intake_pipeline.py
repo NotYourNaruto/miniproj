@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
@@ -20,7 +21,10 @@ from app.services.extractor import (
     detect_prompt_injection,
     extract_order_with_gemini,
 )
+from app.services.feasibility import run_feasibility_check
 from app.services.product_matcher import MatchedItem, match_order_items
+
+logger = logging.getLogger(__name__)
 
 MONEY_QUANT = Decimal("0.01")
 
@@ -451,7 +455,18 @@ def _finalize_or_clarify(
         order.total_amount = total_amount
         msg.order_id = order.id
         msg.error_message = None
-        db.flush()
+        db.commit()
+        db.refresh(order)
+        db.refresh(msg)
+
+        # Trigger pure-Python feasibility check automatically; never break intake on failure
+        try:
+            run_feasibility_check(db, order.id)
+        except Exception as exc:
+            logger.warning("Automatic feasibility check failed for order %s: %s", order.order_number, exc)
+            db.rollback()
+            order = db.get(Order, order.id)
+            msg = db.get(OrderMessage, msg.id)
 
         reply_body = _build_confirmation_body(order, created_items, products_by_id)
         sent_ok, err = _attempt_reply(

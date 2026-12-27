@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import PasteEmailForm from "./PasteEmailForm.jsx";
+import FeasibilityCard from "./FeasibilityCard.jsx";
 
-const SAMPLE_ORDER_BODY = "500 pizza box, Friday tak, Nashik delivery";
+const SAMPLE_ORDER_BODY = "500 pizza box, 10 din mein, Nashik delivery";
 const SAMPLE_ORDER_SUBJECT = "Order: 500 Pizza Boxes";
 
 function formatIST(isoString) {
@@ -176,6 +177,8 @@ export default function App() {
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [retryingId, setRetryingId] = useState(null);
   const [pollingNow, setPollingNow] = useState(false);
+  const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [recheckingId, setRecheckingId] = useState(null);
 
   function navigate(path) {
     window.history.pushState({}, "", path);
@@ -230,6 +233,16 @@ export default function App() {
       await fetchAll();
     } finally {
       setPollingNow(false);
+    }
+  }
+
+  async function handleRecheck(orderId) {
+    setRecheckingId(orderId);
+    try {
+      await fetch(`/api/orders/${orderId}/feasibility/check`, { method: "POST" });
+      await fetchAll();
+    } finally {
+      setRecheckingId(null);
     }
   }
 
@@ -341,41 +354,80 @@ export default function App() {
                     <th>Order #</th>
                     <th>Customer</th>
                     <th>Status</th>
+                    <th>Feasibility</th>
                     <th>Due Date</th>
                     <th>Delivery City</th>
                     <th>Items</th>
                     <th>Total (INR)</th>
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {orders.map((ord) => (
-                    <tr key={ord.id}>
-                      <td><strong>{ord.order_number}</strong></td>
-                      <td>
-                        {ord.customer.name}{" "}
-                        {ord.customer.is_guest && <span className="badge guest">Guest</span>}
-                        <div className="small muted">{ord.customer.email}</div>
-                      </td>
-                      <td><span className={`badge ${ord.status}`}>{ord.status.replaceAll("_", " ")}</span></td>
-                      <td>{ord.due_date || <span className="muted">Pending</span>}</td>
-                      <td>
-                        {ord.delivery_city || <span className="muted">Pending</span>}{" "}
-                        {ord.delivery_city_source === "assumed" && <span className="badge assumed">assumed</span>}
-                      </td>
-                      <td>
-                        {ord.items.length === 0 ? (
-                          <span className="muted small">Draft (awaiting details)</span>
-                        ) : (
-                          ord.items.map((it) => (
-                            <div key={it.id} className="small">
-                              {it.product_sku} × {it.quantity}
-                            </div>
-                          ))
+                  {orders.map((ord) => {
+                    const isOpen = selectedOrderId === ord.id;
+                    return (
+                      <React.Fragment key={ord.id}>
+                        <tr
+                          style={{ cursor: "pointer", background: isOpen ? "#f8fafc" : undefined }}
+                          onClick={() => setSelectedOrderId(isOpen ? null : ord.id)}
+                        >
+                          <td><strong>{ord.order_number}</strong></td>
+                          <td>
+                            {ord.customer.name}{" "}
+                            {ord.customer.is_guest && <span className="badge guest">Guest</span>}
+                            <div className="small muted">{ord.customer.email}</div>
+                          </td>
+                          <td><span className={`badge ${ord.status}`}>{ord.status.replaceAll("_", " ")}</span></td>
+                          <td>
+                            {ord.feasibility ? (
+                              <span className={`badge feas-${ord.feasibility.result}`}>{ord.feasibility.result}</span>
+                            ) : (
+                              <span className="muted small">—</span>
+                            )}
+                          </td>
+                          <td>{ord.due_date || <span className="muted">Pending</span>}</td>
+                          <td>
+                            {ord.delivery_city || <span className="muted">Pending</span>}{" "}
+                            {ord.delivery_city_source === "assumed" && <span className="badge assumed">assumed</span>}
+                          </td>
+                          <td>
+                            {ord.items.length === 0 ? (
+                              <span className="muted small">Draft (awaiting details)</span>
+                            ) : (
+                              ord.items.map((it) => (
+                                <div key={it.id} className="small">
+                                  {it.product_sku} × {it.quantity}
+                                </div>
+                              ))
+                            )}
+                          </td>
+                          <td><strong>{ord.total_amount}</strong></td>
+                          <td>
+                            <button
+                              className="btn"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedOrderId(isOpen ? null : ord.id);
+                              }}
+                            >
+                              {isOpen ? "Hide" : "Details"}
+                            </button>
+                          </td>
+                        </tr>
+                        {isOpen && (
+                          <tr>
+                            <td colSpan={9} style={{ background: "#f8fafc", padding: "0.85rem" }}>
+                              <FeasibilityCard
+                                order={ord}
+                                onRecheck={handleRecheck}
+                                rechecking={recheckingId === ord.id}
+                              />
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                      <td><strong>{ord.total_amount}</strong></td>
-                    </tr>
-                  ))}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
