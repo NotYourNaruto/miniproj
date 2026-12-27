@@ -1,0 +1,392 @@
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from enum import Enum
+from typing import Any
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    JSON,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class OrderStatus(str, Enum):
+    RECEIVED = "received"
+    NEEDS_CLARIFICATION = "needs_clarification"
+    AWAITING_APPROVAL = "awaiting_approval"
+    QUOTED = "quoted"
+    ACCEPTED = "accepted"
+    IN_PRODUCTION = "in_production"
+    SHIPPED = "shipped"
+    DELIVERED = "delivered"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+
+
+ORDER_STATUS_VALUES = tuple(status.value for status in OrderStatus)
+ORDER_STATUS_CHECK_SQL = "status IN (" + ", ".join(f"'{s}'" for s in ORDER_STATUS_VALUES) + ")"
+
+
+class Customer(Base):
+    __tablename__ = "customers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    company_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    email: Mapped[str] = mapped_column(String(200), unique=True, nullable=False, index=True)
+    phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    address: Mapped[str | None] = mapped_column(Text, nullable=True)
+    city: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    is_guest: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    orders: Mapped[list[Order]] = relationship(back_populates="customer")
+
+
+class Product(Base):
+    __tablename__ = "products"
+    __table_args__ = (
+        CheckConstraint("ply_count IN (3, 5, 7)", name="ck_products_ply_count"),
+        CheckConstraint("length_mm > 0 AND width_mm > 0 AND height_mm > 0", name="ck_products_dimensions_positive"),
+        CheckConstraint("unit_price >= 0", name="ck_products_unit_price_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    sku: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    box_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    ply_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    flute_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    length_mm: Mapped[int] = mapped_column(Integer, nullable=False)
+    width_mm: Mapped[int] = mapped_column(Integer, nullable=False)
+    height_mm: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    bom_items: Mapped[list[BillOfMaterial]] = relationship(
+        back_populates="product", cascade="all, delete-orphan"
+    )
+    order_items: Mapped[list[OrderItem]] = relationship(back_populates="product")
+    inventory_records: Mapped[list[Inventory]] = relationship(back_populates="product")
+    routing_steps: Mapped[list[ProductRouting]] = relationship(
+        back_populates="product", cascade="all, delete-orphan", order_by="ProductRouting.sequence"
+    )
+
+
+class RawMaterial(Base):
+    __tablename__ = "raw_materials"
+    __table_args__ = (
+        CheckConstraint("reorder_point >= 0", name="ck_raw_materials_reorder_non_negative"),
+        CheckConstraint("gsm IS NULL OR gsm > 0", name="ck_raw_materials_gsm_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    category: Mapped[str] = mapped_column(String(80), nullable=False)
+    unit: Mapped[str] = mapped_column(String(30), nullable=False)
+    gsm: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reorder_point: Mapped[Decimal] = mapped_column(Numeric(12, 4, asdecimal=True), nullable=False, default=Decimal("0"))
+
+    bom_items: Mapped[list[BillOfMaterial]] = relationship(back_populates="raw_material")
+    supplier_materials: Mapped[list[SupplierMaterial]] = relationship(
+        back_populates="raw_material", cascade="all, delete-orphan"
+    )
+    inventory_records: Mapped[list[Inventory]] = relationship(back_populates="raw_material")
+
+
+class BillOfMaterial(Base):
+    __tablename__ = "bill_of_materials"
+    __table_args__ = (
+        UniqueConstraint("product_id", "raw_material_id", name="uq_bom_product_material"),
+        CheckConstraint("quantity_per_unit > 0", name="ck_bom_qty_positive"),
+        CheckConstraint("waste_factor_pct >= 0", name="ck_bom_waste_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    product_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    raw_material_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("raw_materials.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    quantity_per_unit: Mapped[Decimal] = mapped_column(Numeric(12, 4, asdecimal=True), nullable=False)
+    unit: Mapped[str] = mapped_column(String(30), nullable=False)
+    waste_factor_pct: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2, asdecimal=True), nullable=False, default=Decimal("0.00")
+    )
+
+    product: Mapped[Product] = relationship(back_populates="bom_items")
+    raw_material: Mapped[RawMaterial] = relationship(back_populates="bom_items")
+
+
+class Inventory(Base):
+    __tablename__ = "inventory"
+    __table_args__ = (
+        CheckConstraint(
+            "(item_type = 'raw_material' AND raw_material_id IS NOT NULL AND product_id IS NULL) OR "
+            "(item_type = 'product' AND product_id IS NOT NULL AND raw_material_id IS NULL)",
+            name="ck_inventory_single_item_ref",
+        ),
+        CheckConstraint("quantity_on_hand >= 0", name="ck_inventory_on_hand_non_negative"),
+        CheckConstraint("quantity_reserved >= 0", name="ck_inventory_reserved_non_negative"),
+        CheckConstraint("reorder_level >= 0", name="ck_inventory_reorder_non_negative"),
+        UniqueConstraint("raw_material_id", name="uq_inventory_raw_material"),
+        UniqueConstraint("product_id", name="uq_inventory_product"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    item_type: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    raw_material_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("raw_materials.id", ondelete="CASCADE"), nullable=True
+    )
+    product_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=True
+    )
+    quantity_on_hand: Mapped[Decimal] = mapped_column(Numeric(12, 4, asdecimal=True), nullable=False, default=Decimal("0"))
+    quantity_reserved: Mapped[Decimal] = mapped_column(Numeric(12, 4, asdecimal=True), nullable=False, default=Decimal("0"))
+    reorder_level: Mapped[Decimal] = mapped_column(Numeric(12, 4, asdecimal=True), nullable=False, default=Decimal("0"))
+    warehouse_location: Mapped[str] = mapped_column(String(100), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    raw_material: Mapped[RawMaterial | None] = relationship(back_populates="inventory_records")
+    product: Mapped[Product | None] = relationship(back_populates="inventory_records")
+
+
+class Supplier(Base):
+    __tablename__ = "suppliers"
+    __table_args__ = (
+        CheckConstraint(
+            "reliability_score >= 0 AND reliability_score <= 5",
+            name="ck_suppliers_reliability_range",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(150), unique=True, nullable=False)
+    contact_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    email: Mapped[str] = mapped_column(String(200), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    city: Mapped[str] = mapped_column(String(100), nullable=False)
+    reliability_score: Mapped[Decimal] = mapped_column(Numeric(3, 2, asdecimal=True), nullable=False)
+    payment_terms: Mapped[str] = mapped_column(String(50), nullable=False)
+
+    supplier_materials: Mapped[list[SupplierMaterial]] = relationship(
+        back_populates="supplier", cascade="all, delete-orphan"
+    )
+
+
+class SupplierMaterial(Base):
+    __tablename__ = "supplier_materials"
+    __table_args__ = (
+        UniqueConstraint("supplier_id", "raw_material_id", name="uq_supplier_material_pair"),
+        CheckConstraint("unit_cost > 0", name="ck_supplier_materials_cost_positive"),
+        CheckConstraint("lead_time_days >= 0", name="ck_supplier_materials_lead_non_negative"),
+        CheckConstraint("min_order_qty > 0", name="ck_supplier_materials_moq_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    supplier_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("suppliers.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    raw_material_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("raw_materials.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    unit_cost: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    lead_time_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    min_order_qty: Mapped[Decimal] = mapped_column(Numeric(12, 4, asdecimal=True), nullable=False)
+    is_preferred: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    supplier: Mapped[Supplier] = relationship(back_populates="supplier_materials")
+    raw_material: Mapped[RawMaterial] = relationship(back_populates="supplier_materials")
+
+
+class Machine(Base):
+    __tablename__ = "machines"
+    __table_args__ = (
+        CheckConstraint("daily_capacity_units > 0", name="ck_machines_capacity_positive"),
+        CheckConstraint("setup_time_minutes >= 0", name="ck_machines_setup_non_negative"),
+        CheckConstraint(
+            "status IN ('operational', 'maintenance', 'offline')",
+            name="ck_machines_status",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    machine_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    daily_capacity_units: Mapped[int] = mapped_column(Integer, nullable=False)
+    capacity_unit: Mapped[str] = mapped_column(String(40), nullable=False)
+    setup_time_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="operational")
+
+    routing_steps: Mapped[list[ProductRouting]] = relationship(back_populates="machine")
+    bookings: Mapped[list[MachineBooking]] = relationship(back_populates="machine")
+
+
+class ProductRouting(Base):
+    __tablename__ = "product_routing"
+    __table_args__ = (
+        UniqueConstraint("product_id", "sequence", name="uq_product_routing_sequence"),
+        CheckConstraint("sequence >= 1", name="ck_product_routing_sequence_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    product_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    machine_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("machines.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    product: Mapped[Product] = relationship(back_populates="routing_steps")
+    machine: Mapped[Machine] = relationship(back_populates="routing_steps")
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    __table_args__ = (
+        CheckConstraint(ORDER_STATUS_CHECK_SQL, name="ck_orders_status"),
+        CheckConstraint("priority IN ('low', 'normal', 'high', 'urgent')", name="ck_orders_priority"),
+        CheckConstraint("total_amount >= 0", name="ck_orders_total_non_negative"),
+        CheckConstraint("clarification_count >= 0", name="ck_orders_clarification_count_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    order_number: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    customer_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("customers.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    order_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    delivery_city: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    delivery_city_source: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    clarification_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default=OrderStatus.RECEIVED.value, index=True)
+    priority: Mapped[str] = mapped_column(String(20), nullable=False, default="normal")
+    total_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2, asdecimal=True), nullable=False, default=Decimal("0.00")
+    )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    customer: Mapped[Customer] = relationship(back_populates="orders")
+    items: Mapped[list[OrderItem]] = relationship(back_populates="order", cascade="all, delete-orphan")
+    messages: Mapped[list[OrderMessage]] = relationship(back_populates="order")
+    machine_bookings: Mapped[list[MachineBooking]] = relationship(
+        back_populates="order", cascade="all, delete-orphan"
+    )
+
+
+class OrderItem(Base):
+    __tablename__ = "order_items"
+    __table_args__ = (
+        UniqueConstraint("order_id", "product_id", name="uq_order_item_order_product"),
+        CheckConstraint("quantity > 0", name="ck_order_items_qty_positive"),
+        CheckConstraint("unit_price >= 0", name="ck_order_items_unit_price_non_negative"),
+        CheckConstraint("line_total >= 0", name="ck_order_items_line_total_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    product_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("products.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    line_total: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+
+    order: Mapped[Order] = relationship(back_populates="items")
+    product: Mapped[Product] = relationship(back_populates="order_items")
+
+
+class OrderMessage(Base):
+    __tablename__ = "order_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    message_id: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True, index=True)
+    in_reply_to: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    references_header: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sender_email: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
+    sender_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    subject: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    raw_text: Mapped[str] = mapped_column(Text, nullable=False)
+    channel: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(40), nullable=False, default="pending", index=True)
+    stage: Mapped[str] = mapped_column(String(40), nullable=False, default="received")
+    extracted_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    missing_fields: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    flags: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reply_subject: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    reply_body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reply_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    is_auto_generated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    customer_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    order_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("orders.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    order: Mapped[Order | None] = relationship(back_populates="messages")
+    customer: Mapped[Customer | None] = relationship()
+
+
+class MachineBooking(Base):
+    __tablename__ = "machine_bookings"
+    __table_args__ = (
+        CheckConstraint("booked_units > 0", name="ck_machine_bookings_units_positive"),
+        Index("ix_machine_bookings_machine_date", "machine_id", "date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    machine_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("machines.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    date: Mapped[date] = mapped_column(Date, nullable=False)
+    booked_units: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    machine: Mapped[Machine] = relationship(back_populates="bookings")
+    order: Mapped[Order] = relationship(back_populates="machine_bookings")
+
+
+class AppState(Base):
+    __tablename__ = "app_state"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
