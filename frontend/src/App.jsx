@@ -2,22 +2,10 @@ import React, { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import PasteEmailForm from "./PasteEmailForm.jsx";
 import FeasibilityCard from "./FeasibilityCard.jsx";
+import { formatIST } from "./utils/time.js";
 
 const SAMPLE_ORDER_BODY = "500 pizza box, 10 din mein, Nashik delivery";
 const SAMPLE_ORDER_SUBJECT = "Order: 500 Pizza Boxes";
-
-function formatIST(isoString) {
-  if (!isoString) return "—";
-  try {
-    return new Intl.DateTimeFormat("en-IN", {
-      timeZone: "Asia/Kolkata",
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(isoString));
-  } catch {
-    return isoString;
-  }
-}
 
 function StageTracker({ stage, status }) {
   const isFinalOrder = stage === "order_created" || status === "processed_order";
@@ -159,7 +147,7 @@ function MessageCard({ msg, onRetry, retryingId }) {
       {msg.reply_body && (
         <details style={{ marginTop: "0.5rem" }}>
           <summary className="small" style={{ cursor: "pointer", fontWeight: 600, color: "#047857" }}>
-            {msg.reply_sent_at ? "Sent Reply" : "Prepared Reply (Demo / Pending SMTP)"}: {msg.reply_subject}
+            {msg.reply_sent_at ? `Sent Reply (${formatIST(msg.reply_sent_at)} IST)` : "Prepared Reply (Demo / Pending SMTP)"}: {msg.reply_subject}
           </summary>
           <div className="reply-box">{msg.reply_body}</div>
         </details>
@@ -179,6 +167,7 @@ export default function App() {
   const [pollingNow, setPollingNow] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [recheckingId, setRecheckingId] = useState(null);
+  const [overridingId, setOverridingId] = useState(null);
 
   function navigate(path) {
     window.history.pushState({}, "", path);
@@ -243,6 +232,24 @@ export default function App() {
       await fetchAll();
     } finally {
       setRecheckingId(null);
+    }
+  }
+
+  async function handleOverrideSuppliers(orderId, overrides) {
+    setOverridingId(orderId);
+    try {
+      const res = await fetch(`/api/orders/${orderId}/suppliers/override`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ overrides }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail || `Override failed (${res.status})`);
+      }
+      await fetchAll();
+    } finally {
+      setOverridingId(null);
     }
   }
 
@@ -421,6 +428,8 @@ export default function App() {
                                 order={ord}
                                 onRecheck={handleRecheck}
                                 rechecking={recheckingId === ord.id}
+                                onOverrideSuppliers={handleOverrideSuppliers}
+                                overriding={overridingId === ord.id}
                               />
                             </td>
                           </tr>

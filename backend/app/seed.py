@@ -757,10 +757,10 @@ def seed_database(db: Session) -> bool:
             "order_number": "ORD-2026-1007",
             "customer": "OrbitCart Logistics",
             "order_date": today,
-            "due_date": today + timedelta(days=14),
+            "due_date": today + timedelta(days=13),
             "status": OrderStatus.RECEIVED,
             "priority": "normal",
-            "notes": "Large export order — demonstrates MATERIAL_SHORTAGE.",
+            "notes": "Large export order — demonstrates MATERIAL_SHORTAGE & slow cheapest supplier.",
             "items": [("BOX-DW-5P", 5000)],
         },
         {

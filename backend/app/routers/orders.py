@@ -5,16 +5,36 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.database import get_db
-from app.models import Order, OrderFeasibilityCheck, OrderItem, OrderStatus
-from app.schemas import CustomerSummary, FeasibilityCheckRead, OrderItemRead, OrderRead
+from app.models import (
+    Order,
+    OrderFeasibilityCheck,
+    OrderItem,
+    OrderStatus,
+    OrderSupplierRecommendation,
+)
+from app.schemas import (
+    CustomerSummary,
+    FeasibilityCheckRead,
+    OrderItemRead,
+    OrderRead,
+    SupplierOverrideRequest,
+    SupplierRecommendationRead,
+)
 from app.services.feasibility import run_feasibility_check
+from app.services.supplier_selection import run_supplier_selection
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
 
 
-def _to_order_read(order: Order, latest_check: OrderFeasibilityCheck | None = None) -> OrderRead:
+def _to_order_read(
+    order: Order,
+    latest_check: OrderFeasibilityCheck | None = None,
+    latest_rec: OrderSupplierRecommendation | None = None,
+) -> OrderRead:
     if latest_check is None and order.feasibility_checks:
         latest_check = order.feasibility_checks[0]
+    if latest_rec is None and order.supplier_recommendations:
+        latest_rec = order.supplier_recommendations[0]
     return OrderRead(
         id=order.id,
         order_number=order.order_number,
@@ -42,6 +62,9 @@ def _to_order_read(order: Order, latest_check: OrderFeasibilityCheck | None = No
             for item in order.items
         ],
         feasibility=FeasibilityCheckRead.model_validate(latest_check) if latest_check else None,
+        supplier_recommendation=(
+            SupplierRecommendationRead.model_validate(latest_rec) if latest_rec else None
+        ),
     )
 
 
@@ -59,6 +82,7 @@ def list_orders(
             joinedload(Order.customer),
             selectinload(Order.items).joinedload(OrderItem.product),
             selectinload(Order.feasibility_checks),
+            selectinload(Order.supplier_recommendations),
         )
         .order_by(Order.order_date.desc(), Order.id.desc())
         .offset(offset)
@@ -82,6 +106,7 @@ def get_order(order_id: int, db: Session = Depends(get_db)) -> OrderRead:
             joinedload(Order.customer),
             selectinload(Order.items).joinedload(OrderItem.product),
             selectinload(Order.feasibility_checks),
+            selectinload(Order.supplier_recommendations),
         )
         .where(Order.id == order_id)
     ).unique().one_or_none()
@@ -97,3 +122,22 @@ def recheck_order_feasibility(order_id: int, db: Session = Depends(get_db)) -> F
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return FeasibilityCheckRead.model_validate(check)
+
+
+@router.post("/{order_id}/suppliers/override", response_model=SupplierRecommendationRead)
+def override_order_suppliers(
+    order_id: int,
+    payload: SupplierOverrideRequest,
+    db: Session = Depends(get_db),
+) -> SupplierRecommendationRead:
+    try:
+        rec = run_supplier_selection(
+            db=db,
+            order_id=order_id,
+            overrides=payload.overrides,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return SupplierRecommendationRead.model_validate(rec)

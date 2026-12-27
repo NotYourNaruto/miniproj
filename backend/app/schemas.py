@@ -1,12 +1,36 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PlainSerializer
 
-from app.models import OrderStatus
+from app.models import OrderStatus, ensure_utc
+
+
+def _coerce_utc(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        return ensure_utc(datetime.fromisoformat(text))
+    if isinstance(value, datetime):
+        return ensure_utc(value)
+    return value
+
+
+def _serialize_utc(dt: datetime) -> str:
+    return ensure_utc(dt).isoformat().replace("+00:00", "Z")
+
+
+UTCDatetime = Annotated[
+    datetime,
+    BeforeValidator(_coerce_utc),
+    PlainSerializer(_serialize_utc, return_type=str, when_used="json"),
+]
 
 
 class CustomerSummary(BaseModel):
@@ -38,7 +62,30 @@ class FeasibilityCheckRead(BaseModel):
     reasons: list[str]
     summary: str
     details_json: dict[str, Any]
-    checked_at: datetime
+    checked_at: UTCDatetime
+
+
+class SupplierRecommendationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    order_id: int
+    feasibility_check_id: int | None
+    status: str
+    total_purchase_cost: Decimal
+    all_materials_arrival_date: date | None
+    new_completion_date: date | None
+    new_expected_delivery_date: date | None
+    earliest_possible_delivery_date: date | None
+    suggested_due_date: date | None
+    meets_due_date: bool
+    overrides_json: dict[str, int]
+    details_json: dict[str, Any]
+    computed_at: UTCDatetime
+
+
+class SupplierOverrideRequest(BaseModel):
+    overrides: dict[str, int] = Field(default_factory=dict)
 
 
 class OrderRead(BaseModel):
@@ -54,9 +101,10 @@ class OrderRead(BaseModel):
     priority: str
     total_amount: Decimal
     notes: str | None
-    created_at: datetime
+    created_at: UTCDatetime
     items: list[OrderItemRead]
     feasibility: FeasibilityCheckRead | None = None
+    supplier_recommendation: SupplierRecommendationRead | None = None
 
 
 class OrderMessageRead(BaseModel):
@@ -66,7 +114,7 @@ class OrderMessageRead(BaseModel):
     sender_email: str | None
     sender_name: str | None
     subject: str | None
-    received_at: datetime | None
+    received_at: UTCDatetime | None
     raw_text: str
     channel: str
     status: str
@@ -77,14 +125,14 @@ class OrderMessageRead(BaseModel):
     error_message: str | None
     reply_subject: str | None
     reply_body: str | None
-    reply_sent_at: datetime | None
+    reply_sent_at: UTCDatetime | None
     is_auto_generated: bool
     customer: CustomerSummary | None = None
     order_id: int | None
     order_number: str | None = None
     order_status: str | None = None
     order_clarification_count: int | None = None
-    created_at: datetime
+    created_at: UTCDatetime
 
 
 class PasteEmailRequest(BaseModel):
@@ -109,6 +157,6 @@ class PollerStatusRead(BaseModel):
     poll_interval_seconds: int
     max_clarification_replies: int
     max_replies_per_sender_per_hour: int
-    last_poll_at: datetime | None
+    last_poll_at: UTCDatetime | None
     last_poll_error: str | None
     is_polling_loop_running: bool

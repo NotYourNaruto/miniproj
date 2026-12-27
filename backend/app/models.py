@@ -17,6 +17,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    TypeDecorator,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -26,6 +27,27 @@ from app.database import Base
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def ensure_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+class UTCDateTime(TypeDecorator):
+    """Store datetimes in UTC and always return timezone-aware UTC datetimes on SQLite."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, _dialect) -> datetime | None:
+        return ensure_utc(value)
+
+    def process_result_value(self, value: datetime | None, _dialect) -> datetime | None:
+        return ensure_utc(value)
 
 
 class OrderStatus(str, Enum):
@@ -56,7 +78,7 @@ class Customer(Base):
     address: Mapped[str | None] = mapped_column(Text, nullable=True)
     city: Mapped[str | None] = mapped_column(String(100), nullable=True)
     is_guest: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
 
     orders: Mapped[list[Order]] = relationship(back_populates="customer")
 
@@ -168,7 +190,7 @@ class Inventory(Base):
     reorder_level: Mapped[Decimal] = mapped_column(Numeric(12, 4, asdecimal=True), nullable=False, default=Decimal("0"))
     warehouse_location: Mapped[str] = mapped_column(String(100), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+        UTCDateTime(), default=utcnow, onupdate=utcnow, nullable=False
     )
 
     raw_material: Mapped[RawMaterial | None] = relationship(back_populates="inventory_records")
@@ -292,7 +314,7 @@ class Order(Base):
         Numeric(12, 2, asdecimal=True), nullable=False, default=Decimal("0.00")
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
 
     customer: Mapped[Customer] = relationship(back_populates="orders")
     items: Mapped[list[OrderItem]] = relationship(back_populates="order", cascade="all, delete-orphan")
@@ -302,6 +324,11 @@ class Order(Base):
     )
     feasibility_checks: Mapped[list[OrderFeasibilityCheck]] = relationship(
         back_populates="order", cascade="all, delete-orphan", order_by="OrderFeasibilityCheck.id.desc()"
+    )
+    supplier_recommendations: Mapped[list[OrderSupplierRecommendation]] = relationship(
+        back_populates="order",
+        cascade="all, delete-orphan",
+        order_by="OrderSupplierRecommendation.id.desc()",
     )
 
 
@@ -339,7 +366,7 @@ class OrderMessage(Base):
     sender_email: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
     sender_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     subject: Mapped[str | None] = mapped_column(String(300), nullable=True)
-    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    received_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     raw_text: Mapped[str] = mapped_column(Text, nullable=False)
     channel: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="pending", index=True)
@@ -350,7 +377,7 @@ class OrderMessage(Base):
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     reply_subject: Mapped[str | None] = mapped_column(String(300), nullable=True)
     reply_body: Mapped[str | None] = mapped_column(Text, nullable=True)
-    reply_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    reply_sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
     is_auto_generated: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     customer_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True
@@ -358,7 +385,7 @@ class OrderMessage(Base):
     order_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("orders.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
 
     order: Mapped[Order | None] = relationship(back_populates="messages")
     customer: Mapped[Customer | None] = relationship()
@@ -391,7 +418,7 @@ class AppState(Base):
     key: Mapped[str] = mapped_column(String(100), primary_key=True)
     value: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+        UTCDateTime(), default=utcnow, onupdate=utcnow, nullable=False
     )
 
 
@@ -413,6 +440,41 @@ class OrderFeasibilityCheck(Base):
     reasons: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     details_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
-    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    checked_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
 
     order: Mapped[Order] = relationship(back_populates="feasibility_checks")
+
+
+SUPPLIER_REC_STATUSES = ("RECOMMENDED", "NO_SUPPLIER_IN_TIME", "OVERRIDDEN")
+SUPPLIER_REC_STATUS_CHECK_SQL = "status IN (" + ", ".join(f"'{s}'" for s in SUPPLIER_REC_STATUSES) + ")"
+
+
+class OrderSupplierRecommendation(Base):
+    __tablename__ = "order_supplier_recommendations"
+    __table_args__ = (
+        CheckConstraint(SUPPLIER_REC_STATUS_CHECK_SQL, name="ck_supplier_rec_status"),
+        CheckConstraint("total_purchase_cost >= 0", name="ck_supplier_rec_cost_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    feasibility_check_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("order_feasibility_checks.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    total_purchase_cost: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2, asdecimal=True), nullable=False, default=Decimal("0.00")
+    )
+    all_materials_arrival_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    new_completion_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    new_expected_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    earliest_possible_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    suggested_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    meets_due_date: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    overrides_json: Mapped[dict[str, int]] = mapped_column(JSON, nullable=False, default=dict)
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
+
+    order: Mapped[Order] = relationship(back_populates="supplier_recommendations")

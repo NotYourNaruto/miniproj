@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -20,6 +21,14 @@ def _as_int(value: str | None, default: int) -> int:
     if value is None or not value.strip():
         return default
     return int(value.strip())
+
+
+def _as_decimal(value: str | None, default: str) -> "Decimal":
+    from decimal import Decimal
+
+    if value is None or not value.strip():
+        return Decimal(default)
+    return Decimal(value.strip())
 
 
 @dataclass(frozen=True)
@@ -45,6 +54,9 @@ class Settings:
     timezone: str
     max_clarification_replies: int
     max_replies_per_sender_per_hour: int
+    supplier_weight_cost: Decimal = Decimal("0.50")
+    supplier_weight_lead_time: Decimal = Decimal("0.30")
+    supplier_weight_reliability: Decimal = Decimal("0.20")
 
     @property
     def imap_configured(self) -> bool:
@@ -100,4 +112,7 @@ def get_settings() -> Settings:
         timezone=os.getenv("TIMEZONE", "Asia/Kolkata").strip() or "Asia/Kolkata",
         max_clarification_replies=max(1, _as_int(os.getenv("MAX_CLARIFICATION_REPLIES"), 2)),
         max_replies_per_sender_per_hour=max(1, _as_int(os.getenv("MAX_REPLIES_PER_SENDER_PER_HOUR"), 5)),
+        supplier_weight_cost=_as_decimal(os.getenv("SUPPLIER_WEIGHT_COST"), "0.50"),
+        supplier_weight_lead_time=_as_decimal(os.getenv("SUPPLIER_WEIGHT_LEAD_TIME"), "0.30"),
+        supplier_weight_reliability=_as_decimal(os.getenv("SUPPLIER_WEIGHT_RELIABILITY"), "0.20"),
     )

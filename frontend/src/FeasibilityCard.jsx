@@ -1,20 +1,56 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { formatIST } from "./utils/time.js";
 
-function formatIST(isoString) {
-  if (!isoString) return "—";
-  try {
-    return new Intl.DateTimeFormat("en-IN", {
-      timeZone: "Asia/Kolkata",
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(isoString));
-  } catch {
-    return isoString;
-  }
-}
-
-export default function FeasibilityCard({ order, onRecheck, rechecking }) {
+export default function FeasibilityCard({
+  order,
+  onRecheck,
+  rechecking,
+  onOverrideSuppliers,
+  overriding,
+}) {
   const f = order.feasibility;
+  const sr = order.supplier_recommendation;
+  const [draftOverrides, setDraftOverrides] = useState({});
+  const [overrideError, setOverrideError] = useState(null);
+
+  useEffect(() => {
+    setDraftOverrides(sr?.overrides_json ? { ...sr.overrides_json } : {});
+    setOverrideError(null);
+  }, [order.id, sr?.id]);
+
+  function selectSupplier(matCode, supplierId, recommendedId) {
+    setDraftOverrides((prev) => {
+      const next = { ...prev };
+      if (supplierId === recommendedId) {
+        delete next[matCode];
+      } else {
+        next[matCode] = supplierId;
+      }
+      return next;
+    });
+  }
+
+  async function applyOverrides() {
+    setOverrideError(null);
+    try {
+      await onOverrideSuppliers(order.id, draftOverrides);
+    } catch (err) {
+      setOverrideError(err.message);
+    }
+  }
+
+  async function resetOverrides() {
+    setOverrideError(null);
+    try {
+      await onOverrideSuppliers(order.id, {});
+    } catch (err) {
+      setOverrideError(err.message);
+    }
+  }
+
+  const hasSavedOverrides = sr && Object.keys(sr.overrides_json || {}).length > 0;
+  const draftChanged =
+    JSON.stringify(draftOverrides) !== JSON.stringify(sr?.overrides_json || {});
 
   return (
     <div className="feasibility-card">
@@ -166,7 +202,7 @@ export default function FeasibilityCard({ order, onRecheck, rechecking }) {
           )}
 
           {f.details_json.timeline?.length > 0 && (
-            <div>
+            <div style={{ marginBottom: sr ? "0.95rem" : 0 }}>
               <div className="section-label">
                 Production Timeline{" "}
                 {f.details_json.dates_note && (
@@ -211,6 +247,168 @@ export default function FeasibilityCard({ order, onRecheck, rechecking }) {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {sr && (
+            <div className="supplier-section">
+              <div className="feasibility-header">
+                <div>
+                  <div style={{ display: "flex", gap: "0.45rem", alignItems: "center", flexWrap: "wrap" }}>
+                    <strong>Supplier Selection (Recommendation Only)</strong>
+                    <span className={`badge sup-${sr.status}`}>{sr.status.replaceAll("_", " ")}</span>
+                    <span className={`badge ${sr.meets_due_date ? "received" : "escalated"}`}>
+                      {sr.meets_due_date ? "Meets due date" : "Misses due date"}
+                    </span>
+                  </div>
+                  <div className="small muted" style={{ marginTop: "0.2rem" }}>
+                    Computed: {formatIST(sr.computed_at)} IST • Weights: cost{" "}
+                    {sr.details_json?.weights?.cost}, lead {sr.details_json?.weights?.lead_time}, reliability{" "}
+                    {sr.details_json?.weights?.reliability}
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                  {draftChanged && (
+                    <button className="btn primary" disabled={overriding} onClick={applyOverrides}>
+                      {overriding ? "Updating…" : "Apply Override"}
+                    </button>
+                  )}
+                  {(hasSavedOverrides || Object.keys(draftOverrides).length > 0) && (
+                    <button className="btn" disabled={overriding} onClick={resetOverrides}>
+                      Reset to Recommended
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {overrideError && <div className="error-box" style={{ marginBottom: "0.6rem" }}>{overrideError}</div>}
+
+              {sr.details_json?.warnings?.length > 0 && (
+                <div className="error-box" style={{ marginBottom: "0.6rem" }}>
+                  {sr.details_json.warnings.map((w, i) => (
+                    <div key={i}><strong>Warning:</strong> {w}</div>
+                  ))}
+                </div>
+              )}
+
+              {sr.details_json?.suggestion && (
+                <div className="suggestion-box">{sr.details_json.suggestion}</div>
+              )}
+
+              <div className="fields-grid" style={{ marginBottom: "0.8rem" }}>
+                <div className="field-tile">
+                  <div className="lbl">Total Purchase Cost</div>
+                  <div><strong>INR {sr.total_purchase_cost}</strong></div>
+                </div>
+                <div className="field-tile">
+                  <div className="lbl">All Materials Arrive</div>
+                  <div><strong>{sr.all_materials_arrival_date || "—"}</strong></div>
+                </div>
+                <div className="field-tile">
+                  <div className="lbl">New Production Finish</div>
+                  <div><strong>{sr.new_completion_date || "Blocked"}</strong></div>
+                </div>
+                <div className="field-tile">
+                  <div className="lbl">New Expected Delivery</div>
+                  <div>
+                    <strong style={{ color: sr.meets_due_date ? "#047857" : "#b91c1c" }}>
+                      {sr.new_expected_delivery_date || "Blocked"}
+                    </strong>
+                    {f.details_json.due_date && (
+                      <div className="small muted">Due: {f.details_json.due_date}</div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {sr.details_json?.materials?.map((mat) => {
+                const chosenId =
+                  draftOverrides[mat.code] !== undefined
+                    ? draftOverrides[mat.code]
+                    : mat.selected_supplier_id;
+                return (
+                  <div key={mat.code} style={{ marginBottom: "0.9rem" }}>
+                    <div className="section-label">
+                      {mat.code} — {mat.name} (Shortage: {mat.shortage} {mat.unit})
+                    </div>
+                    <div className="explanation-line">{mat.explanation}</div>
+                    <div style={{ overflowX: "auto" }}>
+                      <table className="mini-table">
+                        <thead>
+                          <tr>
+                            <th>Pick</th>
+                            <th>Supplier</th>
+                            <th>Unit Cost</th>
+                            <th>MOQ</th>
+                            <th>Buy Qty</th>
+                            <th>Total (INR)</th>
+                            <th>Lead</th>
+                            <th>Arrival</th>
+                            <th>Proj. Delivery</th>
+                            <th>Rel.</th>
+                            <th>Terms</th>
+                            <th>Score</th>
+                            <th>Status / Reason</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {mat.options.map((opt) => {
+                            const rowClass = opt.is_override
+                              ? "row-override"
+                              : opt.is_recommended
+                              ? "row-recommended"
+                              : opt.is_rejected
+                              ? "row-rejected"
+                              : "";
+                            return (
+                              <tr key={opt.supplier_id} className={rowClass}>
+                                <td>
+                                  <input
+                                    type="radio"
+                                    name={`sup-${order.id}-${mat.code}`}
+                                    checked={chosenId === opt.supplier_id}
+                                    onChange={() =>
+                                      selectSupplier(mat.code, opt.supplier_id, mat.recommended_supplier_id)
+                                    }
+                                    title={opt.is_rejected ? "Late supplier (will warn)" : "Select supplier"}
+                                  />
+                                </td>
+                                <td>
+                                  <strong>{opt.supplier_name}</strong>
+                                  <div className="small muted">{opt.supplier_city}</div>
+                                </td>
+                                <td>{opt.unit_cost}</td>
+                                <td>{opt.moq}</td>
+                                <td>{opt.purchase_qty}</td>
+                                <td><strong>{opt.total_cost}</strong></td>
+                                <td>{opt.lead_time_days}d</td>
+                                <td>{opt.arrival_date}</td>
+                                <td>{opt.projected_delivery_date || "Blocked"}</td>
+                                <td>{opt.reliability_score}/5</td>
+                                <td>{opt.payment_terms}</td>
+                                <td>{opt.score}</td>
+                                <td>
+                                  {opt.is_override && <span className="badge assumed">Override</span>}{" "}
+                                  {opt.is_recommended && <span className="badge received">Recommended</span>}{" "}
+                                  {opt.is_rejected ? (
+                                    <span className="small" style={{ color: "#b91c1c" }}>
+                                      <strong>Rejected:</strong> {opt.reject_reason}
+                                    </span>
+                                  ) : (
+                                    !opt.is_recommended && !opt.is_override && (
+                                      <span className="muted small">Eligible</span>
+                                    )
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </>

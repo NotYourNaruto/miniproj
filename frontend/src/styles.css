@@ -596,3 +596,59 @@ th {
 .row-short {
   background: #fef2f2;
 }
+
+/* Supplier selection */
+.supplier-section {
+  border-top: 2px solid var(--border);
+  margin-top: 0.75rem;
+  padding-top: 0.85rem;
+}
+
+.badge.sup-RECOMMENDED {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.badge.sup-OVERRIDDEN {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.badge.sup-NO_SUPPLIER_IN_TIME {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.explanation-line {
+  font-size: 0.84rem;
+  color: var(--text);
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--green);
+  border-radius: 5px;
+  padding: 0.38rem 0.6rem;
+  margin-bottom: 0.38rem;
+}
+
+.suggestion-box {
+  background: var(--accent-soft);
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  border-radius: 7px;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.84rem;
+  margin-bottom: 0.65rem;
+}
+
+.row-recommended {
+  background: #f0fdf4;
+}
+
+.row-override {
+  background: #eff6ff;
+}
+
+.row-rejected {
+  background: #fef2f2;
+  opacity: 0.88;
+}
