@@ -3,6 +3,9 @@ import { formatIST } from "./utils/time.js";
 
 export default function FulfillmentPanel({ order, onOrderChanged }) {
   const [data, setData] = useState(null);
+  const [simData, setSimData] = useState({ simulations: [], delay_notifications: [] });
+  const [delayPoId, setDelayPoId] = useState(null);
+  const [delayDays, setDelayDays] = useState("4");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -10,8 +13,12 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
 
   async function load() {
     try {
-      const res = await fetch(`/api/orders/${order.id}/fulfillment`);
-      if (res.ok) setData(await res.json());
+      const [fRes, sRes] = await Promise.all([
+        fetch(`/api/orders/${order.id}/fulfillment`),
+        fetch(`/api/orders/${order.id}/simulations`),
+      ]);
+      if (fRes.ok) setData(await fRes.json());
+      if (sRes.ok) setSimData(await sRes.json());
     } catch {
       // Ignore transient refresh error
     }
@@ -39,6 +46,37 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
           updatedPos: body.updated_pos || [],
         });
       }
+      if (onOrderChanged) await onOrderChanged();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function callSimAction(label, url, bodyPayload = null) {
+    setBusy(label);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: bodyPayload ? { "Content-Type": "application/json" } : undefined,
+        body: bodyPayload ? JSON.stringify(bodyPayload) : undefined,
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body.detail || `Action failed (${res.status})`);
+      }
+      if (body.warnings?.length) {
+        setNotice({
+          warnings: body.warnings,
+          reservedAllocations: [],
+          updatedPos: [],
+        });
+      }
+      setDelayPoId(null);
+      await load();
       if (onOrderChanged) await onOrderChanged();
     } catch (err) {
       setError(err.message);
@@ -234,7 +272,40 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
                           {busy === `rcv-${po.id}` ? "Adding…" : "Mark material received"}
                         </button>
                       )}
+                      {["draft", "sent", "simulated", "send_failed"].includes(po.status) && (
+                        <button
+                          className="btn"
+                          disabled={Boolean(busy)}
+                          onClick={() => setDelayPoId(delayPoId === po.id ? null : po.id)}
+                        >
+                          Simulate supplier delay
+                        </button>
+                      )}
                     </div>
+                    {delayPoId === po.id && (
+                      <div className="delay-inline-form">
+                        <label className="small muted">Extra delay (days):</label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="180"
+                          value={delayDays}
+                          onChange={(e) => setDelayDays(e.target.value)}
+                          style={{ width: "68px", padding: "0.28rem 0.45rem", borderRadius: 6, border: "1px solid #cbd5e1" }}
+                        />
+                        <button
+                          className="btn primary"
+                          disabled={Boolean(busy)}
+                          onClick={() =>
+                            callSimAction(`sim-${po.id}`, `/api/purchase-orders/${po.id}/simulate-delay`, {
+                              extra_delay_days: Math.max(1, parseInt(delayDays, 10) || 1),
+                            })
+                          }
+                        >
+                          {busy === `sim-${po.id}` ? "Simulating…" : "Run simulation"}
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -305,6 +376,108 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {simData.simulations?.length > 0 && (
+        <div style={{ marginTop: "0.85rem" }}>
+          <div className="section-label">Supplier Delay Simulations</div>
+          {simData.simulations.map((sim) => {
+            const oldP = sim.old_plan || {};
+            const newP = sim.new_plan || {};
+            const costDiff = Number(newP.cost_diff || 0);
+            const delDiff = Number(newP.delivery_diff_days || 0);
+            return (
+              <div key={sim.id} className={`sim-card sim-${sim.status}`}>
+                <div className="feasibility-header" style={{ marginBottom: "0.45rem" }}>
+                  <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
+                    <strong>{sim.po_number} (+{sim.extra_delay_days} day delay)</strong>
+                    <span className={`badge ${sim.status === "applied" ? "received" : sim.status === "preview" ? "risk-Medium" : "pending"}`}>
+                      {sim.status}
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                    {sim.status === "preview" && (
+                      <button
+                        className="btn primary"
+                        disabled={Boolean(busy)}
+                        onClick={() => callSimAction(`apply-${sim.id}`, `/api/simulations/${sim.id}/apply`)}
+                      >
+                        {busy === `apply-${sim.id}` ? "Applying…" : "Apply new plan"}
+                      </button>
+                    )}
+                    {sim.status === "applied" && (
+                      <button
+                        className="btn danger"
+                        disabled={Boolean(busy)}
+                        onClick={() => callSimAction(`reset-${sim.id}`, `/api/simulations/${sim.id}/reset`)}
+                      >
+                        {busy === `reset-${sim.id}` ? "Resetting…" : "Reset simulation"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="compare-grid">
+                  <div className="compare-box">
+                    <div className="lbl">Old Plan</div>
+                    <div className="small">Supplier: <strong>{oldP.supplier_name}</strong></div>
+                    <div className="small">Arrival: {oldP.arrival_date || "—"}</div>
+                    <div className="small">Delivery: <strong>{oldP.expected_delivery_date || "—"}</strong></div>
+                    <div className="small">PO Cost: INR {oldP.po_cost || "0.00"}</div>
+                  </div>
+                  <div className="compare-box new">
+                    <div className="lbl">New Plan ({newP.strategy === "switch" ? "Switch supplier" : "Keep delayed"})</div>
+                    <div className="small">Action: <strong>{newP.po_action_preview}</strong></div>
+                    <div className="small">Arrival: {newP.all_materials_arrival_date || "—"}</div>
+                    <div className="small">
+                      Delivery: <strong>{newP.expected_delivery_date || "—"}</strong>{" "}
+                      ({delDiff > 0 ? `+${delDiff}d` : `${delDiff}d`})
+                    </div>
+                    <div className="small">
+                      PO Cost: INR {newP.po_cost || "0.00"}{" "}
+                      ({costDiff > 0 ? `+INR ${costDiff.toFixed(2)}` : costDiff < 0 ? `-INR ${Math.abs(costDiff).toFixed(2)}` : "INR 0.00"})
+                    </div>
+                  </div>
+                </div>
+                <div className="explanation-line" style={{ marginTop: "0.45rem" }}>
+                  <strong>Recommendation:</strong> {sim.recommendation_text}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {simData.delay_notifications?.length > 0 && (
+        <div style={{ marginTop: "0.8rem" }}>
+          <div className="section-label">Customer Delay Notifications</div>
+          {simData.delay_notifications.map((dn) => (
+            <div key={dn.id} className="sim-card" style={{ marginBottom: "0.45rem" }}>
+              <div className="feasibility-header">
+                <div>
+                  <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
+                    <strong>{dn.subject}</strong>
+                    <span className={`badge po-${dn.status}`}>{dn.status.replaceAll("_", " ")}</span>
+                  </div>
+                  <div className="small muted">
+                    To: {dn.recipient_email} • Quoted: {dn.quoted_delivery_date || "—"} → Revised:{" "}
+                    <strong>{dn.revised_delivery_date || "—"}</strong> (+{dn.delay_days}d)
+                  </div>
+                  <div className="small" style={{ marginTop: "0.2rem" }}>{dn.reason}</div>
+                  {dn.send_error && <div className="small" style={{ color: "#b91c1c" }}>{dn.send_error}</div>}
+                </div>
+                {(dn.status === "draft" || dn.status === "send_failed") && (
+                  <button
+                    className="btn primary"
+                    disabled={Boolean(busy)}
+                    onClick={() => callSimAction(`dn-${dn.id}`, `/api/delay-notifications/${dn.id}/approve`)}
+                  >
+                    {busy === `dn-${dn.id}` ? "Sending…" : dn.status === "send_failed" ? "Retry Send" : "Approve & Send Delay Mail"}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

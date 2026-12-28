@@ -57,6 +57,8 @@ class Settings:
     supplier_weight_cost: Decimal = Decimal("0.50")
     supplier_weight_lead_time: Decimal = Decimal("0.30")
     supplier_weight_reliability: Decimal = Decimal("0.20")
+    risk_low_reliability_threshold: Decimal = Decimal("4.00")
+    risk_medium_buffer_days: int = 2
     quotation_gst_rate: Decimal = Decimal("5.00")
     quotation_validity_days: int = 7
     quotation_hsn_code: str = "4819"

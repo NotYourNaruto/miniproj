@@ -29,6 +29,7 @@ from app.services.email_client import (
     is_example_address,
     sanitize_error,
     send_threaded_reply,
+    unfold_header_value,
 )
 from app.services.email_templates import render_quotation_email
 from app.services.feasibility import get_today_ist
@@ -432,11 +433,11 @@ def _get_thread_context(db: Session, order_id: int) -> tuple[str | None, str | N
     if last_msg is None:
         return None, None, None
     refs = " ".join(
-        part.strip()
+        unfold_header_value(part)
         for part in (last_msg.references_header, last_msg.message_id)
-        if part and part.strip()
+        if part and unfold_header_value(part)
     ) or None
-    return last_msg.message_id, refs, last_msg.subject
+    return unfold_header_value(last_msg.message_id) or None, refs, unfold_header_value(last_msg.subject) or None
 
 
 def approve_and_send_quotation(

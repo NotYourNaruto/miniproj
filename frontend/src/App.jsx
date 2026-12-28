@@ -5,6 +5,7 @@ import FeasibilityCard from "./FeasibilityCard.jsx";
 import QuotationCard from "./QuotationCard.jsx";
 import FulfillmentPanel from "./FulfillmentPanel.jsx";
 import InventoryPage from "./InventoryPage.jsx";
+import DashboardPage from "./DashboardPage.jsx";
 import { formatIST } from "./utils/time.js";
 
 const SAMPLE_ORDER_BODY = "500 pizza box, 10 din mein, Nashik delivery";
@@ -299,13 +300,30 @@ export default function App() {
 
   function navigate(path) {
     window.history.pushState({}, "", path);
-    setRoute(path);
+    const url = new URL(path, window.location.origin);
+    setRoute(url.pathname || "/");
+    const orderParam = url.searchParams.get("order");
+    const statusParam = url.searchParams.get("status");
+    if (orderParam) {
+      setSelectedOrderId(Number(orderParam));
+    }
+    if (statusParam !== null) {
+      setStatusFilter(statusParam);
+    }
   }
 
   useEffect(() => {
-    const onPop = () => setRoute(window.location.pathname || "/");
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    const syncFromUrl = () => {
+      const url = new URL(window.location.href);
+      setRoute(url.pathname || "/");
+      const orderParam = url.searchParams.get("order");
+      const statusParam = url.searchParams.get("status");
+      if (orderParam) setSelectedOrderId(Number(orderParam));
+      if (statusParam !== null) setStatusFilter(statusParam);
+    };
+    syncFromUrl();
+    window.addEventListener("popstate", syncFromUrl);
+    return () => window.removeEventListener("popstate", syncFromUrl);
   }, []);
 
   async function fetchAll() {
@@ -437,6 +455,9 @@ export default function App() {
         </div>
         <nav className="nav">
           <a href="/" className={route === "/" ? "active" : ""} onClick={(e) => { e.preventDefault(); navigate("/"); }}>
+            Dashboard
+          </a>
+          <a href="/inbox" className={route === "/inbox" ? "active" : ""} onClick={(e) => { e.preventDefault(); navigate("/inbox"); }}>
             Inbox
           </a>
           <a href="/demo" className={route === "/demo" ? "active" : ""} onClick={(e) => { e.preventDefault(); navigate("/demo"); }}>
@@ -461,7 +482,9 @@ export default function App() {
       </header>
 
       <main className="container">
-        {route === "/demo" ? (
+        {route === "/" ? (
+          <DashboardPage onNavigate={navigate} />
+        ) : route === "/demo" ? (
           <>
             <section className="demo-hero">
               <div>

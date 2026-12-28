@@ -59,13 +59,34 @@ def sanitize_error(err: Exception | str, settings: Settings | None = None) -> st
     return msg[:500]
 
 
+def unfold_header_value(value: str | None) -> str:
+    """Unfold RFC 5322 folded headers and collapse all CR/LF/control whitespace."""
+    if not value:
+        return ""
+    unfolded = re.sub(r"[\r\n\t]+", " ", str(value))
+    return re.sub(r"\s+", " ", unfolded).strip()
+
+
+def _build_references_header(references: str | None, in_reply_to: str | None) -> str | None:
+    seen: set[str] = set()
+    tokens: list[str] = []
+    for raw in (references, in_reply_to):
+        if not raw:
+            continue
+        for tok in unfold_header_value(raw).split():
+            if tok and tok not in seen:
+                seen.add(tok)
+                tokens.append(tok)
+    return " ".join(tokens) or None
+
+
 def _decode_header_value(raw: str | None) -> str:
     if not raw:
         return ""
     try:
-        return str(make_header(decode_header(raw))).strip()
+        return unfold_header_value(str(make_header(decode_header(raw))))
     except Exception:
-        return raw.strip()
+        return unfold_header_value(raw)
 
 
 def _strip_html(html_text: str) -> str:
@@ -211,9 +232,9 @@ def parse_raw_email_bytes(
     sender_name = sender_name.strip() or None
 
     subject = _decode_header_value(msg.get("Subject")) or "(No Subject)"
-    message_id = (msg.get("Message-ID") or "").strip() or None
-    in_reply_to = (msg.get("In-Reply-To") or "").strip() or None
-    references_header = (msg.get("References") or "").strip() or None
+    message_id = unfold_header_value(msg.get("Message-ID")) or None
+    in_reply_to = unfold_header_value(msg.get("In-Reply-To")) or None
+    references_header = unfold_header_value(msg.get("References")) or None
 
     received_at = datetime.now(timezone.utc)
     raw_date = msg.get("Date")
@@ -258,22 +279,23 @@ def build_parsed_email_from_paste(
     message_id: str | None = None,
     headers: dict[str, str] | None = None,
 ) -> ParsedEmail:
-    cleaned_sender = sender_email.strip().lower()
-    hdrs = {k.lower(): v for k, v in (headers or {}).items()}
+    cleaned_sender = unfold_header_value(sender_email).lower()
+    hdrs = {unfold_header_value(k).lower(): unfold_header_value(v) for k, v in (headers or {}).items()}
     ts = received_at or datetime.now(timezone.utc)
     if ts.tzinfo is None:
         ts = ts.replace(tzinfo=timezone.utc)
     is_auto, auto_reason = detect_auto_generated(cleaned_sender, hdrs, own_addresses)
+    clean_in_reply_to = unfold_header_value(in_reply_to) or None
     return ParsedEmail(
-        message_id=(message_id or f"<paste-{uuid4()}@local>").strip(),
+        message_id=unfold_header_value(message_id or f"<paste-{uuid4()}@local>") or f"<paste-{uuid4()}@local>",
         sender_email=cleaned_sender,
-        sender_name=(sender_name or "").strip() or None,
-        subject=(subject or "Box Order Inquiry").strip(),
+        sender_name=unfold_header_value(sender_name) or None,
+        subject=unfold_header_value(subject) or "Box Order Inquiry",
         raw_text=body.strip(),
         cleaned_text=strip_quoted_reply(body.strip()),
         received_at=ts.astimezone(timezone.utc),
-        in_reply_to=(in_reply_to or "").strip() or None,
-        references_header=(in_reply_to or "").strip() or None,
+        in_reply_to=clean_in_reply_to,
+        references_header=clean_in_reply_to,
         headers=hdrs,
         imap_uid=None,
         is_auto_generated=is_auto,
@@ -493,7 +515,7 @@ def is_example_address(addr: str | None) -> bool:
 
 
 def format_reply_subject(subject: str) -> str:
-    clean = (subject or "Your Box Order").strip()
+    clean = unfold_header_value(subject) or "Your Box Order"
     if clean.lower().startswith("re:"):
         return clean
     return f"Re: {clean}"
@@ -513,19 +535,27 @@ def build_reply_message(
     from app.services.email_templates import render_generic_email
 
     reply = EmailMessage()
-    reply["From"] = formataddr((settings.company_name, settings.smtp_user)) if settings.company_name else settings.smtp_user
-    reply["To"] = to_email
-    if settings.order_address:
-        reply["Reply-To"] = settings.order_address
+    safe_company = unfold_header_value(settings.company_name)
+    safe_smtp_user = unfold_header_value(settings.smtp_user)
+    safe_to = unfold_header_value(to_email)
+    safe_order_addr = unfold_header_value(settings.order_address)
+    safe_msg_id = unfold_header_value(message_id_override)
+    safe_in_reply_to = unfold_header_value(in_reply_to)
+    safe_refs = _build_references_header(references, safe_in_reply_to)
+
+    reply["From"] = formataddr((safe_company, safe_smtp_user)) if safe_company else safe_smtp_user
+    reply["To"] = safe_to
+    if safe_order_addr:
+        reply["Reply-To"] = safe_order_addr
     reply_subject = format_reply_subject(subject)
     reply["Subject"] = reply_subject
     reply["Auto-Submitted"] = "auto-replied"
-    if message_id_override:
-        reply["Message-ID"] = message_id_override
-    if in_reply_to:
-        reply["In-Reply-To"] = in_reply_to
-        refs = f"{references} {in_reply_to}".strip() if references else in_reply_to
-        reply["References"] = refs
+    if safe_msg_id:
+        reply["Message-ID"] = safe_msg_id
+    if safe_in_reply_to:
+        reply["In-Reply-To"] = safe_in_reply_to
+    if safe_refs:
+        reply["References"] = safe_refs
 
     # Plain-text fallback first, then HTML alternative (multipart/alternative)
     reply.set_content(body)

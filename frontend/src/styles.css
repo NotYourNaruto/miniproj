@@ -899,3 +899,155 @@ th {
   gap: 0.75rem;
   margin-bottom: 0.8rem;
 }
+
+/* Dashboard & live re-planning */
+.summary-grid-5 {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.card-link {
+  text-decoration: none;
+  color: inherit;
+  transition: transform 0.1s ease, border-color 0.1s ease;
+}
+
+.card-link:hover {
+  border-color: #94a3b8;
+  transform: translateY(-1px);
+}
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .dash-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+}
+
+.section-heading h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.dash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.dash-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem 0.7rem;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.badge.risk-High {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.badge.risk-Medium {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.badge.risk-Low {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.sim-alert-banner {
+  background: #fffbeb;
+  border: 1px solid #f59e0b;
+  border-left: 5px solid #d97706;
+  border-radius: 9px;
+  padding: 0.85rem 1rem;
+  margin-bottom: 1rem;
+  color: #78350f;
+}
+
+.sim-alert-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding-top: 0.35rem;
+  margin-top: 0.35rem;
+  border-top: 1px dashed #fcd34d;
+  flex-wrap: wrap;
+}
+
+.delay-inline-form {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  margin-top: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.sim-card {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.7rem 0.85rem;
+  margin-bottom: 0.55rem;
+}
+
+.sim-card.sim-preview {
+  border-left: 4px solid #d97706;
+  background: #fffbeb;
+}
+
+.sim-card.sim-applied {
+  border-left: 4px solid var(--green);
+  background: #f0fdf4;
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+@media (max-width: 720px) {
+  .compare-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.compare-box {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.55rem 0.7rem;
+}
+
+.compare-box.new {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+
+.compare-box .lbl {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 0.25rem;
+}

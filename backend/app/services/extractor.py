@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -97,6 +97,90 @@ class ExtractedOrderPayload(BaseModel):
             return None
 
 
+# Relative delivery duration patterns (days / weeks)
+_DAY_DURATION_RE = re.compile(
+    r"(?<!\d)(?:(?:in|within|after)\s+)?(\d{1,3})\s*(?:days?|din(?:\s*(?:mein|me|mai|ke\s+andar|tak))?|दिन(?:\s*में)?)\b",
+    re.IGNORECASE,
+)
+_WEEK_DURATION_RE = re.compile(
+    r"(?<!\d)(?:(?:in|within|after)\s+)?(\d{1,2})\s*(?:weeks?|haft[ae](?:\s*(?:mein|me|mai|ke\s+andar|tak))?|सप्ताह|हफ्[त]े(?:\s*में)?)\b",
+    re.IGNORECASE,
+)
+
+# Clause terms that indicate a duration is payment / validity / credit / past time, NOT delivery
+_NON_DELIVERY_CONTEXT_RE = re.compile(
+    r"\b("
+    r"pay|pays|paid|payment|payments|net|credit|udhar|bhugtan|"
+    r"valid|validity|expire|expires|expiry|expiration|"
+    r"quote|quotation|advance|balance|invoice|terms?|"
+    r"refund|return|warranty|guarantee|reply|respond|"
+    r"ago|last|past|previous|before|every|pichle|pehle|har"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _is_non_delivery_context(text: str, start: int, end: int) -> bool:
+    """Return True if the matched duration belongs to a payment/validity/credit/past clause."""
+    # Bound the window to the current sentence/clause so an unrelated sentence doesn't mask a valid due date
+    left_sep = max(text.rfind(sep, 0, start) for sep in (".", ";", "\n", "!", "?"))
+    clause_start = left_sep + 1 if left_sep != -1 else 0
+    clause_end_candidates = [text.find(sep, end) for sep in (".", ";", "\n", "!", "?")]
+    clause_end_candidates = [c for c in clause_end_candidates if c != -1]
+    clause_end = min(clause_end_candidates) if clause_end_candidates else len(text)
+
+    # Also check comma-delimited sub-clause if the match is separated from a payment/validity clause by a comma
+    left_comma = text.rfind(",", clause_start, start)
+    right_comma = text.find(",", end, clause_end)
+    sub_start = left_comma + 1 if left_comma != -1 else clause_start
+    sub_end = right_comma if right_comma != -1 else clause_end
+
+    # Narrow window around the duration itself
+    local_prefix = text[max(sub_start, start - 35) : start]
+    local_suffix = text[end : min(sub_end, end + 30)]
+    return bool(_NON_DELIVERY_CONTEXT_RE.search(local_prefix) or _NON_DELIVERY_CONTEXT_RE.search(local_suffix))
+
+
+def extract_relative_due_date(
+    text: str,
+    received_at_utc: datetime,
+    tz_name: str = "Asia/Kolkata",
+) -> date | None:
+    """Plain-Python fallback for numeric relative delivery durations.
+
+    Resolves phrases like '20 din mein', '20 din me', 'in 20 days', '20 days',
+    '2 hafte mein', 'in 2 weeks' relative to the received date in `tz_name`.
+    Ignores payment, credit, validity, and past-time expressions.
+    Returns None if no unambiguous delivery duration is found.
+    """
+    if not text:
+        return None
+
+    local_date = received_at_utc.astimezone(ZoneInfo(tz_name)).date()
+    matched_days: set[int] = set()
+
+    for match in _DAY_DURATION_RE.finditer(text):
+        days = int(match.group(1))
+        if days <= 0 or days > 365:
+            continue
+        if _is_non_delivery_context(text, match.start(), match.end()):
+            continue
+        matched_days.add(days)
+
+    for match in _WEEK_DURATION_RE.finditer(text):
+        weeks = int(match.group(1))
+        if weeks <= 0 or weeks > 52:
+            continue
+        if _is_non_delivery_context(text, match.start(), match.end()):
+            continue
+        matched_days.add(weeks * 7)
+
+    if len(matched_days) != 1:
+        return None
+    offset_days = next(iter(matched_days))
+    return local_date + timedelta(days=offset_days)
+
+
 def detect_prompt_injection(text: str) -> bool:
     if not text:
         return False
@@ -117,6 +201,10 @@ def build_system_instruction(received_at_utc: datetime, tz_name: str = "Asia/Kol
         "- 'today' / 'aaj' = received date\n"
         "- 'tomorrow' / 'kal' (future context) = received date + 1 day\n"
         "- 'day after tomorrow' / 'parso' = received date + 2 days\n"
+        "- Numeric day durations like '20 din mein', '20 din me', 'in 20 days', '20 days', 'within 10 days' = received date + N days\n"
+        "- Numeric week durations like '2 hafte mein', 'in 2 weeks', '1 hafta' = received date + (N * 7) days\n"
+        "- Do NOT put delivery durations into 'notes' instead of 'due_date'.\n"
+        "- Do NOT treat payment terms, credit periods, or quotation validity periods (e.g. 'payment in 30 days', 'net 30 days', 'valid for 7 days') as 'due_date'.\n"
         "- Weekday names like 'Friday tak', 'is shukravar', 'by Monday' = the upcoming occurrence of that weekday "
         "(strictly after the received date if ambiguous, or same week's upcoming day).\n"
         "- 'next week' / 'agle hafte' without a specific weekday = null (do not guess).\n\n"
@@ -183,4 +271,13 @@ def extract_order_with_gemini(
     if not raw_output:
         raise RuntimeError("Gemini returned an empty response.")
 
-    return ExtractedOrderPayload.model_validate_json(raw_output)
+    payload = ExtractedOrderPayload.model_validate_json(raw_output)
+    if payload.due_date is None and payload.intent in {"new_order", "clarification_reply"}:
+        fallback_due = extract_relative_due_date(
+            f"{subject}\n{email_text}",
+            received_at_utc,
+            settings.timezone,
+        )
+        if fallback_due is not None:
+            payload = payload.model_copy(update={"due_date": fallback_due})
+    return payload

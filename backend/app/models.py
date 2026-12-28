@@ -772,3 +772,77 @@ class StockMovement(Base):
     product: Mapped[Product | None] = relationship()
     order: Mapped[Order | None] = relationship()
     purchase_order: Mapped[PurchaseOrder | None] = relationship()
+
+
+SIMULATION_STATUSES = ("preview", "applied", "reset")
+SIMULATION_STATUS_CHECK_SQL = (
+    "status IN (" + ", ".join(f"'{s}'" for s in SIMULATION_STATUSES) + ")"
+)
+
+
+class DisruptionSimulation(Base):
+    __tablename__ = "disruption_simulations"
+    __table_args__ = (
+        CheckConstraint(SIMULATION_STATUS_CHECK_SQL, name="ck_disruption_sim_status"),
+        CheckConstraint("extra_delay_days > 0", name="ck_disruption_sim_delay_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    po_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    extra_delay_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="preview", index=True)
+    old_plan_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    new_plan_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    recommendation_text: Mapped[str] = mapped_column(Text, nullable=False)
+    snapshot_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    applied_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    reset_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False, index=True)
+
+    order: Mapped[Order] = relationship()
+    purchase_order: Mapped[PurchaseOrder] = relationship()
+    delay_notifications: Mapped[list[CustomerDelayNotification]] = relationship(
+        back_populates="simulation"
+    )
+
+
+DELAY_NOTIFICATION_STATUSES = ("draft", "sending", "sent", "simulated", "send_failed", "cancelled")
+DELAY_NOTIFICATION_STATUS_CHECK_SQL = (
+    "status IN (" + ", ".join(f"'{s}'" for s in DELAY_NOTIFICATION_STATUSES) + ")"
+)
+
+
+class CustomerDelayNotification(Base):
+    __tablename__ = "customer_delay_notifications"
+    __table_args__ = (
+        CheckConstraint(DELAY_NOTIFICATION_STATUS_CHECK_SQL, name="ck_delay_notif_status"),
+        CheckConstraint("delay_days >= 0", name="ck_delay_notif_days_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    simulation_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("disruption_simulations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft", index=True)
+    recipient_email: Mapped[str] = mapped_column(String(200), nullable=False)
+    subject: Mapped[str] = mapped_column(String(300), nullable=False)
+    quoted_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    revised_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    delay_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    sent_message_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    send_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False, index=True)
+
+    order: Mapped[Order] = relationship()
+    simulation: Mapped[DisruptionSimulation | None] = relationship(back_populates="delay_notifications")

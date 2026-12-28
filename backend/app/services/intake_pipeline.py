@@ -16,11 +16,13 @@ from app.services.email_client import (
     is_example_address,
     sanitize_error,
     send_threaded_reply,
+    unfold_header_value,
 )
 from app.services.extractor import (
     ExtractedOrderPayload,
     detect_prompt_injection,
     extract_order_with_gemini,
+    extract_relative_due_date,
 )
 from app.services.email_templates import (
     render_clarification_email,
@@ -417,6 +419,16 @@ def _finalize_or_clarify(
         if is_reply_to_open_thread and thread_order is not None
         else None
     )
+    due_date_fallback_applied = False
+    if payload.due_date is None:
+        fallback_due = extract_relative_due_date(
+            f"{msg.subject or ''}\n{msg.raw_text}",
+            ref_dt,
+            settings.timezone,
+        )
+        if fallback_due is not None:
+            payload = payload.model_copy(update={"due_date": fallback_due})
+            due_date_fallback_applied = True
     merged_state = _merge_draft_state(prior_state, payload)
 
     matched_items = match_order_items(
@@ -450,6 +462,7 @@ def _finalize_or_clarify(
         "matched_items": [i.to_dict() for i in matched_items],
         "delivery_city_resolved": delivery_city,
         "delivery_city_source": delivery_city_source,
+        **({"due_date_source": "relative_fallback"} if due_date_fallback_applied else {}),
     }
     msg.missing_fields = missing_fields
     db.commit()
@@ -654,12 +667,12 @@ def process_incoming_email(
 
     # 2. Save raw message immediately before any LLM/SMTP calls
     msg = OrderMessage(
-        message_id=parsed.message_id,
-        in_reply_to=parsed.in_reply_to,
-        references_header=parsed.references_header,
-        sender_email=parsed.sender_email,
-        sender_name=parsed.sender_name,
-        subject=parsed.subject,
+        message_id=unfold_header_value(parsed.message_id) or None,
+        in_reply_to=unfold_header_value(parsed.in_reply_to) or None,
+        references_header=unfold_header_value(parsed.references_header) or None,
+        sender_email=unfold_header_value(parsed.sender_email).lower() or None,
+        sender_name=unfold_header_value(parsed.sender_name) or None,
+        subject=unfold_header_value(parsed.subject) or None,
         received_at=parsed.received_at,
         raw_text=parsed.raw_text,
         channel=channel,

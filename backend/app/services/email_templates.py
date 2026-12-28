@@ -570,3 +570,51 @@ def render_invoice_email(
         body_html=body_html,
     )
     return plain_text, html_body
+
+
+def render_customer_delay_email(
+    *,
+    settings: Settings,
+    customer_name: str,
+    order_number: str,
+    quoted_delivery_date: str | None,
+    revised_delivery_date: str | None,
+    delay_days: int,
+    reason: str,
+) -> tuple[str, str]:
+    quoted_str = quoted_delivery_date or "TBD"
+    revised_str = revised_delivery_date or "TBD"
+    plain_text = "\n".join(
+        [
+            f"Dear {customer_name},",
+            "",
+            f"We are writing with an updated delivery schedule for order {order_number}.",
+            f"Previous Quoted Delivery Date: {quoted_str}",
+            f"Revised Delivery Date: {revised_str} (+{delay_days} day(s))",
+            f"Reason: {reason}",
+            "",
+            "We apologize for the inconvenience. Please reply to this email if you would like to discuss alternatives or confirm the revised date.",
+            "",
+            "Regards,",
+            settings.company_name,
+        ]
+    )
+    body_html = (
+        f'<p style="margin:0 0 10px 0;">Dear {_esc(customer_name)},</p>'
+        f'<p style="margin:0 0 12px 0;">We are writing with an updated delivery schedule for order <strong>{_esc(order_number)}</strong>.</p>'
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0;background-color:#fff7ed;border:1px solid #fed7aa;border-radius:8px;">'
+        f'<tr><td align="center" style="padding:14px;">'
+        f'<div style="font-size:11px;font-weight:bold;text-transform:uppercase;color:#9a3412;">Revised Delivery Date (+{int(delay_days)} day(s))</div>'
+        f'<div style="font-size:24px;font-weight:bold;color:#9a3412;margin-top:3px;">{_esc(revised_str)}</div>'
+        f'</td></tr></table>'
+        f'{_render_kv_table([("Order Number", _esc(order_number)), ("Previous Quoted Date", _esc(quoted_str)), ("Revised Date", _esc(revised_str)), ("Delay", f"+{int(delay_days)} day(s)")])}'
+        f'<p style="margin:12px 0 0 0;font-size:13px;color:{TEXT_COLOR};"><strong>Reason:</strong> {_esc(reason)}</p>'
+        f'<p style="margin:12px 0 0 0;font-size:13px;color:{MUTED_COLOR};">We apologize for the inconvenience. Please reply to this email if you would like to discuss alternatives or confirm the revised date.</p>'
+    )
+    html_body = _render_shell(
+        settings=settings,
+        badge_label="ACTION NEEDED",
+        title=f"Delivery Schedule Update — {order_number}",
+        body_html=body_html,
+    )
+    return plain_text, html_body
