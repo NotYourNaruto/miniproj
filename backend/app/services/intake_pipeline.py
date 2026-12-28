@@ -22,6 +22,10 @@ from app.services.extractor import (
     detect_prompt_injection,
     extract_order_with_gemini,
 )
+from app.services.email_templates import (
+    render_clarification_email,
+    render_order_received_email,
+)
 from app.services.feasibility import run_feasibility_check
 from app.services.product_matcher import MatchedItem, match_order_items
 
@@ -226,47 +230,78 @@ def _compute_missing_fields(
     return missing, prompts
 
 
-def _build_confirmation_body(
+def _build_confirmation_emails(
+    settings: Settings,
     order: Order,
+    customer_name: str,
     items: list[OrderItem],
     products_by_id: dict[int, Product],
-) -> str:
-    """First acknowledgement reply: NEVER promises a price, total, or delivery date."""
-    lines = [
-        "Order received! Thank you for reaching out.",
-        "",
-        f"Order Number: {order.order_number}",
+) -> tuple[str, str]:
+    """First acknowledgement reply (plain + HTML): NEVER promises a price, total, or delivery date."""
+    item_dicts = [
+        {
+            "sku": products_by_id[item.product_id].sku,
+            "name": products_by_id[item.product_id].name,
+            "quantity": item.quantity,
+        }
+        for item in items
     ]
-    city_label = order.delivery_city or "TBD"
-    if order.delivery_city_source == "assumed":
-        city_label = f"{city_label} (assumed from your account)"
-    lines.append(f"Delivery City: {city_label}")
-    if order.due_date:
-        lines.append(f"Requested Delivery Date: {order.due_date.isoformat()} (subject to confirmation)")
-    lines.append("")
-    lines.append("Requested Items:")
-    for item in items:
-        product = products_by_id[item.product_id]
-        lines.append(f"- {product.sku} | {product.name} | Qty: {item.quantity}")
-    lines.append("")
-    lines.append(
-        "Our team is checking stock and production availability and will send you an "
-        "official quotation with pricing and confirmed delivery date shortly."
+    return render_order_received_email(
+        settings=settings,
+        customer_name=customer_name,
+        order_number=order.order_number,
+        delivery_city=order.delivery_city,
+        delivery_city_source=order.delivery_city_source,
+        requested_due_date=order.due_date.isoformat() if order.due_date else None,
+        items=item_dicts,
     )
-    return "\n".join(lines)
 
 
-def _build_clarification_body(prompts: list[str], order_number: str) -> str:
-    lines = [
-        f"Thank you for reaching out regarding draft order {order_number}.",
-        "To complete your order, please reply to this email with the following missing detail(s):",
-        "",
-    ]
-    for prompt in prompts:
-        lines.append(f"- {prompt}")
-    lines.append("")
-    lines.append("Once confirmed, we will finalize your order right away.")
-    return "\n".join(lines)
+def _build_clarification_emails(
+    settings: Settings,
+    customer_name: str,
+    order_number: str,
+    matched_items: list[MatchedItem],
+    due_date_str: str | None,
+    resolved_city: str | None,
+    missing_fields: list[str],
+    prompts: list[str],
+) -> tuple[str, str]:
+    understood_rows: list[tuple[str, str]] = []
+    if matched_items:
+        item_bits = []
+        for it in matched_items:
+            name = it.product_sku or it.source_description or "box item"
+            qty_txt = f"× {it.quantity}" if it.quantity else "(qty missing)"
+            item_bits.append(f"{name} {qty_txt}")
+        understood_rows.append(("Items", ", ".join(item_bits)))
+    if due_date_str:
+        understood_rows.append(("Requested Date", due_date_str))
+    if resolved_city:
+        understood_rows.append(("Delivery City", resolved_city))
+
+    example_parts: list[str] = []
+    for f in missing_fields:
+        if f.endswith(".product_choice") or f.endswith(".product"):
+            example_parts.append("BOX-MLR-E")
+        elif f.endswith(".quantity"):
+            example_parts.append("500 boxes")
+        elif f == "items":
+            example_parts.append("500 pizza boxes")
+        elif f == "due_date":
+            example_parts.append("by 2027-01-10")
+        elif f == "delivery_city":
+            example_parts.append("Nashik delivery")
+    example_reply = ", ".join(dict.fromkeys(example_parts)) or "500 pizza boxes, by 2027-01-10, Nashik delivery"
+
+    return render_clarification_email(
+        settings=settings,
+        customer_name=customer_name,
+        order_number=order_number,
+        understood_rows=understood_rows,
+        missing_prompts=prompts,
+        example_reply=example_reply,
+    )
 
 
 def _attempt_reply(
@@ -278,6 +313,7 @@ def _attempt_reply(
     send_smtp: bool,
     reply_fn: ReplyFn,
     now_utc: datetime,
+    html_body: str | None = None,
 ) -> tuple[bool, str | None]:
     """Send reply if allowed by safety & rate limits. Returns (sent_ok, block_or_error)."""
     if msg.is_auto_generated or not msg.sender_email:
@@ -304,14 +340,25 @@ def _attempt_reply(
         return False, "smtp_not_configured"
 
     try:
-        reply_fn(
-            settings,
-            msg.sender_email,
-            subject,
-            body,
-            msg.message_id,
-            msg.references_header,
-        )
+        if reply_fn is send_threaded_reply:
+            reply_fn(
+                settings,
+                msg.sender_email,
+                subject,
+                body,
+                msg.message_id,
+                msg.references_header,
+                html_body=html_body,
+            )
+        else:
+            reply_fn(
+                settings,
+                msg.sender_email,
+                subject,
+                body,
+                msg.message_id,
+                msg.references_header,
+            )
         msg.reply_sent_at = now_utc
         return True, None
     except Exception as exc:
@@ -486,7 +533,9 @@ def _finalize_or_clarify(
             order = db.get(Order, order.id)
             msg = db.get(OrderMessage, msg.id)
 
-        reply_body = _build_confirmation_body(order, created_items, products_by_id)
+        reply_body, reply_html = _build_confirmation_emails(
+            settings, order, customer.name, created_items, products_by_id
+        )
         sent_ok, err = _attempt_reply(
             db,
             msg,
@@ -496,6 +545,7 @@ def _finalize_or_clarify(
             send_smtp=send_smtp,
             reply_fn=reply_fn,
             now_utc=now_utc,
+            html_body=reply_html,
         )
         if not sent_ok and err == "smtp_failed":
             msg.status = "reply_failed"
@@ -540,7 +590,16 @@ def _finalize_or_clarify(
         db.refresh(msg)
         return msg
 
-    clarification_body = _build_clarification_body(prompts, order.order_number)
+    clarification_body, clarification_html = _build_clarification_emails(
+        settings=settings,
+        customer_name=customer.name,
+        order_number=order.order_number,
+        matched_items=matched_items,
+        due_date_str=due_date_str,
+        resolved_city=delivery_city,
+        missing_fields=missing_fields,
+        prompts=prompts,
+    )
     sent_ok, err = _attempt_reply(
         db,
         msg,
@@ -550,6 +609,7 @@ def _finalize_or_clarify(
         send_smtp=send_smtp,
         reply_fn=reply_fn,
         now_utc=now_utc,
+        html_body=clarification_html,
     )
     if sent_ok:
         order.clarification_count += 1

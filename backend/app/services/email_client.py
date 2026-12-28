@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.header import decode_header, make_header
 from email.message import EmailMessage, Message
-from email.utils import getaddresses, parseaddr, parsedate_to_datetime
+from email.utils import formataddr, getaddresses, parseaddr, parsedate_to_datetime
 from html import unescape
 from uuid import uuid4
 
@@ -508,13 +508,17 @@ def build_reply_message(
     references: str | None = None,
     attachments: list[tuple[str, bytes, str, str]] | None = None,
     message_id_override: str | None = None,
+    html_body: str | None = None,
 ) -> EmailMessage:
+    from app.services.email_templates import render_generic_email
+
     reply = EmailMessage()
-    reply["From"] = settings.smtp_user
+    reply["From"] = formataddr((settings.company_name, settings.smtp_user)) if settings.company_name else settings.smtp_user
     reply["To"] = to_email
     if settings.order_address:
         reply["Reply-To"] = settings.order_address
-    reply["Subject"] = format_reply_subject(subject)
+    reply_subject = format_reply_subject(subject)
+    reply["Subject"] = reply_subject
     reply["Auto-Submitted"] = "auto-replied"
     if message_id_override:
         reply["Message-ID"] = message_id_override
@@ -522,7 +526,16 @@ def build_reply_message(
         reply["In-Reply-To"] = in_reply_to
         refs = f"{references} {in_reply_to}".strip() if references else in_reply_to
         reply["References"] = refs
+
+    # Plain-text fallback first, then HTML alternative (multipart/alternative)
     reply.set_content(body)
+    rendered_html = html_body or render_generic_email(
+        settings=settings,
+        subject=reply_subject,
+        plain_text=body,
+    )
+    reply.add_alternative(rendered_html, subtype="html")
+
     if attachments:
         for filename, content, maintype, subtype in attachments:
             reply.add_attachment(content, maintype=maintype, subtype=subtype, filename=filename)
@@ -538,6 +551,7 @@ def send_threaded_reply(
     references: str | None = None,
     attachments: list[tuple[str, bytes, str, str]] | None = None,
     message_id_override: str | None = None,
+    html_body: str | None = None,
 ) -> None:
     if is_example_address(to_email):
         raise RuntimeError(f"Blocked sending real email to reserved .example domain: {to_email}")
@@ -553,6 +567,7 @@ def send_threaded_reply(
         references=references,
         attachments=attachments,
         message_id_override=message_id_override,
+        html_body=html_body,
     )
 
     context = ssl.create_default_context()

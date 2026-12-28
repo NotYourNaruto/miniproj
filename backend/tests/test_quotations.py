@@ -120,12 +120,14 @@ class QuotationTests(unittest.TestCase):
         references=None,
         attachments=None,
         message_id_override=None,
+        html_body=None,
     ):
         self.sent_emails.append(
             {
                 "to": to_email,
                 "subject": subject,
                 "body": body,
+                "html_body": html_body,
                 "in_reply_to": in_reply_to,
                 "references": references,
                 "attachments": attachments,

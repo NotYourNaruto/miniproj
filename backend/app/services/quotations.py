@@ -30,6 +30,7 @@ from app.services.email_client import (
     sanitize_error,
     send_threaded_reply,
 )
+from app.services.email_templates import render_quotation_email
 from app.services.feasibility import get_today_ist
 from app.services import quotation_pdf as quotation_pdf_mod
 from app.services.quotation_pdf import generate_quotation_pdf, generate_quotation_pdf_bytes
@@ -96,24 +97,45 @@ def _next_quotation_number(db: Session, ref_date: date) -> str:
     return f"{prefix}{max_seq + 1}"
 
 
+SIGNATURE_LINE_PATTERNS = (
+    re.compile(r"^--\s*$"),
+    re.compile(r"^_{3,}\s*$"),
+    re.compile(r"^-{3,}\s*$"),
+    re.compile(r"^sent\s+from\s+(my\s+)?(iphone|ipad|ipod|android|samsung|pixel|oneplus|xiaomi|mobile|phone|blackberry|yahoo\s+mail|outlook|mail\s+for\s+windows|spark|bluemail|proton\s*mail)\b.*$", re.I),
+    re.compile(r"^get\s+outlook\s+for\s+(android|ios|windows|mac)\b.*$", re.I),
+    re.compile(r"^sent\s+via\s+(gmail|outlook|mobile|app)\b.*$", re.I),
+)
+
+
+def strip_email_signature(text: str) -> str:
+    """Strip standard '-- ' signature delimiters and common mobile/mail client footers."""
+    kept: list[str] = []
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if any(pat.match(line) for pat in SIGNATURE_LINE_PATTERNS):
+            break
+        kept.append(raw_line)
+    return "\n".join(kept).strip()
+
+
 def _normalize_reply_phrase(text: str) -> str:
-    # Lowercase, strip punctuation except apostrophes/spaces, collapse whitespace.
+    # Lowercase, strip punctuation except word chars/spaces/Devanagari, collapse whitespace.
     cleaned = re.sub(r"[^\w\s\u0900-\u097F]", " ", (text or "").lower())
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
 def classify_quotation_reply(cleaned_text: str) -> Literal["accepted", "rejected", "unclear"]:
-    """Strict whole-reply match AFTER quoted text is already removed.
+    """Strict whole-reply match AFTER quoted text and common signatures are removed.
 
     Examples:
     - "ok" -> accepted
-    - "confirm" -> accepted
-    - "haan bhej do!" -> accepted
-    - "no" / "cancel" -> rejected
+    - "confirm\\n\\nSent from my iPhone" -> accepted
+    - "cancel\\n-- \\nRajesh" -> rejected
     - "no problem, confirm" -> unclear (goes to needs_human_review)
     - "ok but can we reduce price?" -> unclear (goes to needs_human_review)
     """
-    normalized = _normalize_reply_phrase(cleaned_text)
+    without_sig = strip_email_signature(cleaned_text)
+    normalized = _normalize_reply_phrase(without_sig)
     if not normalized:
         return "unclear"
     if normalized in ACCEPT_PHRASES:
@@ -377,32 +399,28 @@ def regenerate_draft_quotation_if_exists(
     )
 
 
-def _build_quotation_email_body(quotation: Quotation, order: Order) -> str:
-    lines = [
-        f"Dear {order.customer.name},",
-        "",
-        f"Please find attached our official quotation {quotation.quotation_number} for order {order.order_number}.",
-        "",
-        f"Subtotal: INR {quotation.subtotal:.2f}",
-        f"GST ({quotation.gst_rate:.2f}%, HSN {quotation.hsn_code}): INR {quotation.gst_amount:.2f}",
-        f"Total Amount: INR {quotation.total_amount:.2f}",
-        f"Quoted Delivery Date: {quotation.quoted_delivery_date.isoformat() if quotation.quoted_delivery_date else 'TBD'}",
-        f"Valid Until: {quotation.valid_until.isoformat()}",
-    ]
-    if quotation.delivery_date_note:
-        lines.append("")
-        lines.append(f"Note: {quotation.delivery_date_note}")
-    lines.extend(
-        [
-            "",
-            "To accept this quotation, reply to this email with: confirm (or ok / haan bhej do)",
-            "To decline, reply with: cancel (or no)",
-            "",
-            "Regards,",
-            "Order Fulfillment Team",
-        ]
+def _build_quotation_emails(
+    settings: Settings,
+    quotation: Quotation,
+    order: Order,
+) -> tuple[str, str]:
+    return render_quotation_email(
+        settings=settings,
+        customer_name=order.customer.name,
+        quotation_number=quotation.quotation_number,
+        order_number=order.order_number,
+        hsn_code=quotation.hsn_code,
+        items=quotation.items_json,
+        subtotal=quotation.subtotal,
+        gst_rate=quotation.gst_rate,
+        gst_amount=quotation.gst_amount,
+        total_amount=quotation.total_amount,
+        quoted_delivery_date=quotation.quoted_delivery_date.isoformat() if quotation.quoted_delivery_date else None,
+        requested_due_date=quotation.requested_due_date.isoformat() if quotation.requested_due_date else None,
+        delivery_date_note=quotation.delivery_date_note,
+        valid_until=quotation.valid_until.isoformat(),
+        terms=quotation.terms,
     )
-    return "\n".join(lines)
 
 
 def _get_thread_context(db: Session, order_id: int) -> tuple[str | None, str | None, str | None]:
@@ -480,7 +498,7 @@ def approve_and_send_quotation(
     pdf_path.write_bytes(pdf_bytes)
     quotation.pdf_path = str(pdf_path)
     pdf_filename = f"{quotation.quotation_number}.pdf"
-    body = _build_quotation_email_body(quotation, order)
+    body, html_body = _build_quotation_emails(cfg, quotation, order)
     in_reply_to, references, orig_subject = _get_thread_context(db, order.id)
     subject = orig_subject or f"Quotation {quotation.quotation_number} for {order.order_number}"
     outgoing_msg_id = make_msgid(domain="box-fulfillment.local")
@@ -508,6 +526,7 @@ def approve_and_send_quotation(
             references,
             attachments=[(pdf_filename, pdf_bytes, "application", "pdf")],
             message_id_override=outgoing_msg_id,
+            html_body=html_body,
         )
     except Exception as exc:
         quotation.status = "send_failed"
