@@ -18,7 +18,7 @@ if str(BACKEND_DIR) not in sys.path:
 from app.config import Settings
 from app.database import Base
 from app.models import Order, OrderStatus, Quotation
-from app.seed import seed_database
+from tests.fixtures import seed_test_fixtures
 from app.services import quotation_pdf as quotation_pdf_mod
 from app.services.email_client import build_parsed_email_from_paste, build_reply_message
 from app.services.email_templates import (
@@ -61,8 +61,8 @@ def make_settings() -> Settings:
         max_replies_per_sender_per_hour=5,
         quotation_gst_rate=Decimal("5.00"),
         quotation_validity_days=7,
-        quotation_hsn_code="4819",
-        company_name="BoxCraft Packaging Pvt. Ltd.",
+        quotation_hsn_code="",
+        company_name="GreenLeaf Wellness",
     )
 
 
@@ -82,7 +82,7 @@ class EmailTemplateTests(unittest.TestCase):
         Base.metadata.create_all(bind=self.engine)
         self.Session = sessionmaker(bind=self.engine, future=True)
         with self.Session() as db:
-            seed_database(db)
+            seed_test_fixtures(db)
         self.settings = make_settings()
         self.sent: list[dict] = []
 
@@ -191,7 +191,7 @@ class EmailTemplateTests(unittest.TestCase):
             attachments=[("QTN-2026-1001.pdf", b"%PDF-1.4 test", "application", "pdf")],
         )
         display_name, addr = parseaddr(msg["From"])
-        self.assertEqual(display_name, "BoxCraft Packaging Pvt. Ltd.")
+        self.assertEqual(display_name, "GreenLeaf Wellness")
         self.assertEqual(addr, "sender@boxfactory.example")
         self.assertEqual(msg["Reply-To"], "hjiscrazy22+orders@gmail.com")
 
@@ -204,7 +204,7 @@ class EmailTemplateTests(unittest.TestCase):
         plain_part = next(p for p in msg.walk() if p.get_content_type() == "text/plain")
         html_part = next(p for p in msg.walk() if p.get_content_type() == "text/html")
         self.assertIn("Plain text fallback line.", plain_part.get_content())
-        self.assertIn("BoxCraft Packaging Pvt. Ltd.", html_part.get_content())
+        self.assertIn("GreenLeaf Wellness", html_part.get_content())
 
     def test_signature_stripping_keeps_strict_rule(self):
         self.assertEqual(strip_email_signature("confirm\n-- \nRajesh\nManager"), "confirm")
@@ -220,8 +220,8 @@ class EmailTemplateTests(unittest.TestCase):
 
     def test_mailto_button_replies_without_thread_headers_and_wrong_sender(self):
         with self.Session() as db:
-            # ORD-2026-1009 -> accept via mailto button (NO In-Reply-To / References)
-            o1 = db.scalars(select(Order).where(Order.order_number == "ORD-2026-1009")).one()
+            # small order -> accept via mailto button (NO In-Reply-To / References)
+            o1 = db.scalars(select(Order).where(Order.order_number == "ORD-TEST-SMALL")).one()
             q1 = create_or_refresh_draft_quotation(db, o1.id, settings=self.settings)
             approve_and_send_quotation(db, q1.id, settings=self.settings, reply_fn=self._fake_reply)
             self.assertIn("Confirm order", self.sent[0]["html_body"])
@@ -239,8 +239,8 @@ class EmailTemplateTests(unittest.TestCase):
             self.assertEqual(db.get(Quotation, q1.id).status, "accepted")
             self.assertEqual(db.get(Order, o1.id).status, OrderStatus.ACCEPTED.value)
 
-            # ORD-2026-1010 -> wrong sender tries to cancel via mailto button
-            o2 = db.scalars(select(Order).where(Order.order_number == "ORD-2026-1010")).one()
+            # medium order -> wrong sender tries to cancel via mailto button
+            o2 = db.scalars(select(Order).where(Order.order_number == "ORD-TEST-MED")).one()
             q2 = create_or_refresh_draft_quotation(db, o2.id, settings=self.settings)
             approve_and_send_quotation(db, q2.id, settings=self.settings, reply_fn=self._fake_reply)
 

@@ -28,7 +28,7 @@ from app.models import (
     RawMaterial,
     Inventory,
 )
-from app.seed import seed_database
+from tests.fixtures import seed_test_fixtures
 from app.services import quotation_pdf as quotation_pdf_mod
 from app.services.disruption import (
     apply_simulation,
@@ -182,16 +182,16 @@ class TestEmailHeaderSanitization(unittest.TestCase):
                 Session = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
                 db = Session()
                 try:
-                    seed_database(db)
+                    seed_test_fixtures(db)
                     today = get_today_ist("Asia/Kolkata")
                     for o in db.scalars(select(Order)).all():
                         o.status = OrderStatus.DELIVERED.value
-                    # Force KL230 shortage so PO is created
-                    rm = db.scalars(select(RawMaterial).where(RawMaterial.code == "RM-KL230")).one()
+                    # Force Coconut Oil shortage so PO is created
+                    rm = db.scalars(select(RawMaterial).where(RawMaterial.code == "RM-COCO")).one()
                     inv_kl = db.scalars(select(Inventory).where(Inventory.raw_material_id == rm.id)).one()
                     inv_kl.quantity_on_hand = Decimal("0.0000")
                     inv_kl.quantity_reserved = Decimal("0.0000")
-                    prod = db.scalars(select(Product).where(Product.sku == "BOX-DW-5P")).one()
+                    prod = db.scalars(select(Product).where(Product.sku == "GL-HO-200")).one()
                     fg = db.scalars(select(Inventory).where(Inventory.product_id == prod.id)).one()
                     fg.quantity_on_hand = Decimal("0.0000")
                     fg.quantity_reserved = Decimal("0.0000")
@@ -206,7 +206,7 @@ class TestEmailHeaderSanitization(unittest.TestCase):
                         b"References: <CAL-TAh_WJr4AzdccDi3VdhBOERoGEzSj+8zKeO=wxyfohnLfRw@mail.gmail.com>\r\n"
                         b" <6b325a90.f432370f.2b7fd8.d1ea@mx.google.com>\r\n"
                         b"\r\n"
-                        b"5000 5 ply export carton, Nashik\r\n"
+                        b"100 herbal hair oil, Nashik\r\n"
                     )
                     parsed_clar = parse_raw_email_bytes(raw_clar, own_addresses=set())
                     msg, _ = process_incoming_email(
@@ -215,7 +215,7 @@ class TestEmailHeaderSanitization(unittest.TestCase):
                         self.settings,
                         extractor_fn=lambda *_: ExtractedOrderPayload(
                             intent="new_order",
-                            items=[ExtractedOrderItem(product_description="5 ply export carton", ply=5, quantity=100)],
+                            items=[ExtractedOrderItem(product_description="herbal hair oil", pack_size="200ml", quantity=100)],
                             due_date=None,
                             delivery_city="Nashik",
                         ),

@@ -61,8 +61,8 @@ class Settings:
     risk_medium_buffer_days: int = 2
     quotation_gst_rate: Decimal = Decimal("5.00")
     quotation_validity_days: int = 7
-    quotation_hsn_code: str = "4819"
-    company_name: str = "BoxCraft Corrugated Packaging Pvt. Ltd."
+    quotation_hsn_code: str = ""
+    company_name: str = "GreenLeaf Wellness"
     company_address: str = "MIDC Industrial Area, Pune, Maharashtra"
     company_gstin: str = ""
     quotation_terms: str = (
@@ -130,10 +130,10 @@ def get_settings() -> Settings:
         supplier_weight_reliability=_as_decimal(os.getenv("SUPPLIER_WEIGHT_RELIABILITY"), "0.20"),
         quotation_gst_rate=_as_decimal(os.getenv("QUOTATION_GST_RATE"), "5.00"),
         quotation_validity_days=max(1, _as_int(os.getenv("QUOTATION_VALIDITY_DAYS"), 7)),
-        quotation_hsn_code=os.getenv("QUOTATION_HSN_CODE", "4819").strip() or "4819",
+        quotation_hsn_code=os.getenv("QUOTATION_HSN_CODE", "").strip(),
         company_name=(
-            os.getenv("COMPANY_NAME", "BoxCraft Corrugated Packaging Pvt. Ltd.").strip()
-            or "BoxCraft Corrugated Packaging Pvt. Ltd."
+            os.getenv("COMPANY_NAME", "GreenLeaf Wellness").strip()
+            or "GreenLeaf Wellness"
         ),
         company_address=(
             os.getenv("COMPANY_ADDRESS", "MIDC Industrial Area, Pune, Maharashtra").strip()

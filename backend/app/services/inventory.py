@@ -118,19 +118,16 @@ def serialize_inventory_item(inv: Inventory) -> dict[str, Any]:
         name = inv.raw_material.name
         category_or_type = inv.raw_material.category
         unit = inv.raw_material.unit
-        gsm = inv.raw_material.gsm
     elif inv.item_type == "product" and inv.product is not None:
         code = inv.product.sku
         name = inv.product.name
-        category_or_type = inv.product.box_type
-        unit = "boxes"
-        gsm = None
+        category_or_type = inv.product.category
+        unit = "units"
     else:
         code = f"INV-{inv.id}"
         name = "Unknown Item"
         category_or_type = ""
         unit = "units"
-        gsm = None
 
     return {
         "id": inv.id,
@@ -141,7 +138,6 @@ def serialize_inventory_item(inv: Inventory) -> dict[str, Any]:
         "name": name,
         "category_or_type": category_or_type,
         "unit": unit,
-        "gsm": gsm,
         "quantity_on_hand": _fmt_qty(on_hand),
         "quantity_reserved": _fmt_qty(reserved),
         "quantity_available": _fmt_qty(available),
@@ -160,7 +156,7 @@ def serialize_movement(mv: StockMovement) -> dict[str, Any]:
     elif mv.item_type == "product" and mv.product is not None:
         code = mv.product.sku
         name = mv.product.name
-        unit = "boxes"
+        unit = "units"
     else:
         code = f"INV-{mv.inventory_id}"
         name = "Unknown Item"
@@ -440,6 +436,7 @@ def _top_up_order_reservations(
                     "order_id": order.id,
                     "order_number": order.order_number,
                     "code": oi.product.sku,
+                    "name": oi.product.name,
                     "item_type": "product",
                     "reserved_added": _fmt_qty(add_qty),
                 }
@@ -495,6 +492,7 @@ def _top_up_order_reservations(
                     "order_id": order.id,
                     "order_number": order.order_number,
                     "code": inv.raw_material.code if inv.raw_material else f"RM-{rm_id}",
+                    "name": inv.raw_material.name if inv.raw_material else f"Material #{rm_id}",
                     "item_type": "raw_material",
                     "reserved_added": _fmt_qty(add_qty),
                 }

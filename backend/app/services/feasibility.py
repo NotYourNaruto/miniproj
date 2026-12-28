@@ -119,7 +119,7 @@ def simulate_production_and_delivery(
             if not routing_steps:
                 has_capacity_issue = True
                 _add_unique(reasons, "missing_routing")
-                msg = f"{product.sku} has no production routing configured"
+                msg = f"{product.name} has no production routing configured"
                 machine_issues.append(msg)
                 cause_phrases.append(msg)
                 continue
@@ -134,7 +134,7 @@ def simulate_production_and_delivery(
                     offline_detected = True
                     product_failed = True
                     _add_unique(reasons, "machine_offline")
-                    issue = f"{machine.code} ({machine.name}) is {machine.status}"
+                    issue = f"{machine.name} is {machine.status}"
                     machine_issues.append(issue)
                     cause_phrases.append(issue)
                     timeline.append(
@@ -162,7 +162,7 @@ def simulate_production_and_delivery(
                     horizon_exceeded = True
                     product_failed = True
                     _add_unique(reasons, "capacity_full")
-                    issue = f"{machine.code} ({machine.name}) has zero usable daily shift capacity"
+                    issue = f"{machine.name} has zero usable daily shift capacity"
                     machine_issues.append(issue)
                     cause_phrases.append(issue)
                     break
@@ -209,7 +209,7 @@ def simulate_production_and_delivery(
                     product_failed = True
                     _add_unique(reasons, "capacity_full")
                     issue = (
-                        f"{machine.code} ({machine.name}) capacity is full over the next "
+                        f"{machine.name} capacity is full over the next "
                         f"{MAX_SCHEDULE_HORIZON_DAYS} days"
                     )
                     machine_issues.append(issue)
@@ -515,7 +515,7 @@ def run_feasibility_check(
         top = ranked_shorts[0]
         extra = f" and {len(ranked_shorts) - 1} more" if len(ranked_shorts) > 1 else ""
         summary_parts.append(
-            f"Material shortage: {top['code']} ({top['name']}) short by "
+            f"Material shortage: {top['name']} short by "
             f"{_fmt_qty_short(top['short'])} {top['unit']}{extra}"
         )
     if sim["cause_phrases"]:
@@ -524,14 +524,14 @@ def run_feasibility_check(
     if result == "FROM_STOCK":
         due_txt = f" (due {due_date.isoformat()})" if due_date else ""
         summary = (
-            f"All {total_ordered} boxes available from finished stock; expected delivery "
+            f"All {total_ordered} units available from finished stock; expected delivery "
             f"{expected_delivery_date.isoformat()}{due_txt} with {sim['transit_days']} day(s) transit."
         )
     elif result == "CAN_PRODUCE":
         due_txt = f" (due {due_date.isoformat()})" if due_date else ""
         stock_txt = f"using {total_stock_used} from stock and " if total_stock_used > 0 else ""
         summary = (
-            f"Can fulfill by {stock_txt}producing {total_to_produce} boxes; finishes "
+            f"Can fulfill by {stock_txt}producing {total_to_produce} units; finishes "
             f"{earliest_completion_date.isoformat()}, expected delivery "
             f"{expected_delivery_date.isoformat()}{due_txt}."
         )

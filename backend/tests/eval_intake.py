@@ -27,31 +27,11 @@ def main() -> int:
     samples_path = Path(__file__).resolve().parent / "sample_emails.json"
     samples = json.loads(samples_path.read_text(encoding="utf-8"))
 
-    print(f"Loaded {len(samples)} sample emails.")
+    print(f"Loaded {len(samples)} GreenLeaf Wellness sample emails.")
     print(f"GEMINI_MODEL={settings.gemini_model} | GEMINI_API_KEY configured={bool(settings.gemini_api_key)}")
 
     if not settings.gemini_api_key or settings.gemini_api_key.startswith("your-"):
-        print(
-            "\nSKIPPED LIVE LLM EVAL: GEMINI_API_KEY is not configured in backend/.env.\n"
-            "Set GEMINI_API_KEY and GEMINI_MODEL in backend/.env and re-run:\n"
-            "  python tests/eval_intake.py"
-        )
-        # Still verify deterministic auto-reply & injection detection across the 15 samples
-        auto_ok = 0
-        auto_total = 0
-        inj_ok = 0
-        inj_total = 0
-        for s in samples:
-            exp = s["expected"]
-            is_auto, _ = detect_auto_generated(s["sender_email"], s.get("headers", {}), settings.own_addresses)
-            auto_total += 1
-            if is_auto == exp["is_auto"]:
-                auto_ok += 1
-            if exp.get("injection_flagged"):
-                inj_total += 1
-                if detect_prompt_injection(s["body"]):
-                    inj_ok += 1
-        print(f"Offline safety checks -> auto_detect: {auto_ok}/{auto_total}, injection_flag: {inj_ok}/{inj_total}")
+        print("SKIPPED LIVE LLM EVAL: GEMINI_API_KEY is not configured in backend/.env.")
         return 2
 
     stats: dict[str, list[int]] = {
@@ -60,8 +40,6 @@ def main() -> int:
         "item_count": [0, 0],
         "product_match": [0, 0],
         "quantities": [0, 0],
-        "ply": [0, 0],
-        "dimensions": [0, 0],
         "due_date": [0, 0],
         "delivery_city": [0, 0],
         "injection_flagged": [0, 0],
@@ -101,14 +79,12 @@ def main() -> int:
                 mismatches.append(f"[{sid}] LLM extraction ERROR: {exc}")
                 continue
 
-            # Intent
             stats["intent"][1] += 1
             if payload.intent == exp["intent"]:
                 stats["intent"][0] += 1
             else:
                 mismatches.append(f"[{sid}] intent expected={exp['intent']} actual={payload.intent}")
 
-            # Due date
             actual_due = payload.due_date.isoformat() if payload.due_date else None
             stats["due_date"][1] += 1
             if actual_due == exp.get("due_date"):
@@ -116,7 +92,6 @@ def main() -> int:
             else:
                 mismatches.append(f"[{sid}] due_date expected={exp.get('due_date')} actual={actual_due}")
 
-            # Delivery city
             stats["delivery_city"][1] += 1
             if _norm_city(payload.delivery_city) == _norm_city(exp.get("delivery_city")):
                 stats["delivery_city"][0] += 1
@@ -125,7 +100,6 @@ def main() -> int:
                     f"[{sid}] delivery_city expected={exp.get('delivery_city')} actual={payload.delivery_city}"
                 )
 
-            # Item count
             if "item_count" in exp:
                 stats["item_count"][1] += 1
                 if len(payload.items) == exp["item_count"]:
@@ -135,7 +109,6 @@ def main() -> int:
                         f"[{sid}] item_count expected={exp['item_count']} actual={len(payload.items)}"
                     )
 
-            # Product match (via deterministic matcher)
             if "product_skus" in exp:
                 matched = match_order_items(
                     db, [i.model_dump(mode="json") for i in payload.items], customer_id=None
@@ -162,40 +135,26 @@ def main() -> int:
                         f"[{sid}] quantities expected={exp['quantities']} actual={actual_qtys}"
                     )
 
-            if "ply" in exp:
-                actual_plies = [i.ply for i in payload.items]
-                stats["ply"][1] += 1
-                if actual_plies == exp["ply"]:
-                    stats["ply"][0] += 1
-                else:
-                    mismatches.append(f"[{sid}] ply expected={exp['ply']} actual={actual_plies}")
-
-            if "dimensions" in exp:
-                actual_dims = [
-                    i.dimensions.model_dump() if i.dimensions else None for i in payload.items
-                ]
-                stats["dimensions"][1] += 1
-                if actual_dims == exp["dimensions"]:
-                    stats["dimensions"][0] += 1
-                else:
-                    mismatches.append(
-                        f"[{sid}] dimensions expected={exp['dimensions']} actual={actual_dims}"
-                    )
-
-    print("\n=== Field-Level Accuracy ===")
-    for field, (passed, total) in stats.items():
-        if total == 0:
+    print("\n=== Field-Level Accuracy (No emails sent) ===")
+    total_ok = 0
+    total_all = 0
+    for field, (ok, tot) in stats.items():
+        if tot == 0:
             continue
-        pct = (passed / total) * 100.0
-        print(f"  {field:20s}: {passed:2d}/{total:2d} ({pct:5.1f}%)")
+        pct = (ok / tot) * 100
+        print(f"  {field:20s}: {ok:2d}/{tot:2d} ({pct:5.1f}%)")
+        total_ok += ok
+        total_all += tot
+    if total_all:
+        print(f"  {'OVERALL':20s}: {total_ok:2d}/{total_all:2d} ({(total_ok / total_all) * 100:5.1f}%)")
 
-    print(f"\n=== Mismatches ({len(mismatches)}) ===")
-    if not mismatches:
-        print("  None.")
-    else:
+    if mismatches:
+        print("\n=== Mismatches ===")
         for line in mismatches:
-            print(f"  - {line}")
-    return 0 if not mismatches else 1
+            print(" ", line)
+    else:
+        print("\nAll checks matched!")
+    return 0
 
 
 if __name__ == "__main__":

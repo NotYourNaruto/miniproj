@@ -312,7 +312,7 @@ def run_supplier_selection(
                     f"(INR {selected['total_cost']}, {selected['lead_time_days']}d lead) — WARNING: {reason_txt}."
                 )
                 warnings.append(
-                    f"Override for {mat_code} uses late supplier {selected['supplier_name']}: {reason_txt}."
+                    f"Override for {mat_name} uses late supplier {selected['supplier_name']}: {reason_txt}."
                 )
             else:
                 explanation = (

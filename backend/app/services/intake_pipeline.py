@@ -149,13 +149,12 @@ def _merge_draft_state(prior_state: dict | None, new_payload: ExtractedOrderPayl
                 patch.get("quantity") is None
                 or (
                     not patch.get("product_description")
-                    and not patch.get("dimensions")
-                    and patch.get("ply") is None
+                    and not patch.get("pack_size")
                     and not patch.get("same_as_last_order")
                 )
             )
             if base_incomplete or patch_partial:
-                for key in ("product_description", "dimensions", "ply", "quantity"):
+                for key in ("product_description", "pack_size", "quantity"):
                     if patch.get(key) is not None:
                         base[key] = patch[key]
                 if patch.get("same_as_last_order"):
@@ -166,7 +165,7 @@ def _merge_draft_state(prior_state: dict | None, new_payload: ExtractedOrderPayl
         else:
             # Replace placeholder item lacking description/qty if user replied with specific product choices
             if all(
-                (i.get("product_description") or i.get("dimensions") or i.get("ply") or i.get("same_as_last_order"))
+                (i.get("product_description") or i.get("pack_size") or i.get("same_as_last_order"))
                 for i in new_items
             ):
                 kept = []
@@ -198,23 +197,23 @@ def _compute_missing_fields(
 
     if not matched_items:
         missing.append("items")
-        prompts.append("Which box type (or dimensions & ply) and quantity do you need?")
+        prompts.append("Which product(s) and quantity do you need?")
     else:
         for idx, item in enumerate(matched_items, start=1):
             label = f"item_{idx}"
             if item.match_status == "ambiguous":
-                opts = ", ".join(f"{c['sku']} ({c['name']})" for c in item.candidates)
+                opts = ", ".join(str(c["name"]) for c in item.candidates)
                 missing.append(f"{label}.product_choice")
-                prompts.append(f"Please confirm which box you meant for item {idx}: {opts}.")
+                prompts.append(f"Please confirm which product you meant for item {idx}: {opts}.")
             elif item.match_status == "unmatched":
                 missing.append(f"{label}.product")
                 if item.reason == "no_previous_order":
                     prompts.append(
-                        "We could not find a previous order on your account — please specify the box type, dimensions, or ply."
+                        "We could not find a previous order on your account — please specify the product name and pack size."
                     )
                 else:
                     prompts.append(
-                        f"Which box product do you need for item {idx}? (Please share box type, dimensions in mm, or ply.)"
+                        f"Which product do you need for item {idx}? (Available: Herbal Hair Oil 200ml, Herbal Shampoo 200ml, Neem Soap 100g, Herbal Toothpaste 100g, Talcum Powder 100g.)"
                     )
             if item.quantity is None or item.quantity <= 0:
                 missing.append(f"{label}.quantity")
@@ -273,7 +272,7 @@ def _build_clarification_emails(
     if matched_items:
         item_bits = []
         for it in matched_items:
-            name = it.product_sku or it.source_description or "box item"
+            name = it.product_name or it.source_description or "item"
             qty_txt = f"× {it.quantity}" if it.quantity else "(qty missing)"
             item_bits.append(f"{name} {qty_txt}")
         understood_rows.append(("Items", ", ".join(item_bits)))
@@ -285,16 +284,16 @@ def _build_clarification_emails(
     example_parts: list[str] = []
     for f in missing_fields:
         if f.endswith(".product_choice") or f.endswith(".product"):
-            example_parts.append("BOX-MLR-E")
+            example_parts.append("Herbal Shampoo 200ml")
         elif f.endswith(".quantity"):
-            example_parts.append("500 boxes")
+            example_parts.append("200 units")
         elif f == "items":
-            example_parts.append("500 pizza boxes")
+            example_parts.append("200 shampoo aur 100 neem soap")
         elif f == "due_date":
-            example_parts.append("by 2027-01-10")
+            example_parts.append("10 din mein")
         elif f == "delivery_city":
             example_parts.append("Nashik delivery")
-    example_reply = ", ".join(dict.fromkeys(example_parts)) or "500 pizza boxes, by 2027-01-10, Nashik delivery"
+    example_reply = ", ".join(dict.fromkeys(example_parts)) or "200 shampoo aur 100 neem soap, 10 din mein, Nashik delivery"
 
     return render_clarification_email(
         settings=settings,

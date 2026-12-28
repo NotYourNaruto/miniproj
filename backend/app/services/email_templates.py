@@ -7,23 +7,23 @@ from urllib.parse import quote
 
 from app.config import Settings
 
-# Palette (inline styles only, email-client safe, zero external assets)
-BG_COLOR = "#f4f6f9"
-CARD_BG = "#ffffff"
-BORDER_COLOR = "#e2e8f0"
-HEADER_BG = "#0f172a"
-TEXT_COLOR = "#1e293b"
-MUTED_COLOR = "#64748b"
-ACCENT_COLOR = "#d97706"
+# Palette (GreenLeaf Wellness: warm off-white, deep green, single amber accent — flat, no gradients)
+BG_COLOR = "#F7F5F0"
+CARD_BG = "#FFFFFF"
+BORDER_COLOR = "#E5E0D5"
+HEADER_BG = "#1B4332"
+TEXT_COLOR = "#1F2421"
+MUTED_COLOR = "#5F6962"
+ACCENT_COLOR = "#B45309"
 
 BADGE_STYLES: dict[str, tuple[str, str]] = {
-    "ORDER RECEIVED": ("#d1fae5", "#065f46"),
-    "ACTION NEEDED": ("#fef3c7", "#92400e"),
-    "QUOTATION READY": ("#dbeafe", "#1e40af"),
-    "PURCHASE ORDER": ("#dbeafe", "#1e40af"),
-    "PROFORMA INVOICE": ("#fef3c7", "#92400e"),
-    "TAX INVOICE": ("#d1fae5", "#065f46"),
-    "UPDATE": ("#e2e8f0", "#334155"),
+    "ORDER RECEIVED": ("#E8F0EB", "#1B4332"),
+    "ACTION NEEDED": ("#FDF3E3", "#B45309"),
+    "QUOTATION READY": ("#E8F0EB", "#1B4332"),
+    "PURCHASE ORDER": ("#E8F0EB", "#1B4332"),
+    "PROFORMA INVOICE": ("#FDF3E3", "#B45309"),
+    "TAX INVOICE": ("#E8F0EB", "#1B4332"),
+    "UPDATE": ("#EFECE5", "#5F6962"),
 }
 
 
@@ -150,7 +150,7 @@ def render_order_received_email(
     plain_lines.append("")
     plain_lines.append("Requested Items:")
     for it in items:
-        plain_lines.append(f"- {it['sku']} | {it['name']} | Qty: {it['quantity']}")
+        plain_lines.append(f"- {it['name']} | Qty: {it['quantity']}")
     plain_lines.append("")
     plain_lines.append(
         "Our team is checking stock and production availability and will send you an "
@@ -172,7 +172,6 @@ def render_order_received_email(
     for it in items:
         item_rows_html.append(
             f'<tr>'
-            f'<td style="padding:8px 10px;border-bottom:1px solid {BORDER_COLOR};font-size:13px;font-weight:bold;white-space:nowrap;">{_esc(it["sku"])}</td>'
             f'<td style="padding:8px 10px;border-bottom:1px solid {BORDER_COLOR};font-size:13px;">{_esc(it["name"])}</td>'
             f'<td style="padding:8px 10px;border-bottom:1px solid {BORDER_COLOR};font-size:13px;text-align:right;font-weight:bold;">{_esc(it["quantity"])}</td>'
             f'</tr>'
@@ -185,14 +184,13 @@ def render_order_received_email(
         f'<div style="font-size:12px;font-weight:bold;text-transform:uppercase;color:{MUTED_COLOR};margin:16px 0 6px 0;">Requested Items</div>'
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid {BORDER_COLOR};border-collapse:collapse;">'
         f'<tr>'
-        f'<th align="left" style="background-color:#f1f5f9;padding:8px 10px;font-size:12px;color:{MUTED_COLOR};border-bottom:1px solid {BORDER_COLOR};">SKU</th>'
         f'<th align="left" style="background-color:#f1f5f9;padding:8px 10px;font-size:12px;color:{MUTED_COLOR};border-bottom:1px solid {BORDER_COLOR};">Product</th>'
         f'<th align="right" style="background-color:#f1f5f9;padding:8px 10px;font-size:12px;color:{MUTED_COLOR};border-bottom:1px solid {BORDER_COLOR};">Qty</th>'
         f'</tr>'
         f'{"".join(item_rows_html)}'
         f'</table>'
-        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:16px;background-color:#eff6ff;border-left:4px solid #2563eb;border-radius:4px;">'
-        f'<tr><td style="padding:10px 14px;font-size:13px;color:#1e3a8a;">'
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:16px;background-color:#E8F0EB;border-left:4px solid #1B4332;border-radius:4px;">'
+        f'<tr><td style="padding:10px 14px;font-size:13px;color:#1B4332;">'
         f'Our team will send you an official quotation with pricing and confirmed delivery date shortly.'
         f'</td></tr></table>'
     )
@@ -316,7 +314,7 @@ def render_quotation_email(
         f"Please find attached our official quotation {quotation_number} for order {order_number}.",
         "",
         f"Subtotal: INR {subtotal:.2f}",
-        f"GST ({gst_rate:.2f}%, HSN {hsn_code}): INR {gst_amount:.2f}",
+        f"GST ({gst_rate:.2f}%): INR {gst_amount:.2f}",
         f"Total Amount: INR {total_amount:.2f}",
         f"Quoted Delivery Date: {quoted_delivery_date or 'TBD'}",
         f"Valid Until: {valid_until}",
@@ -353,7 +351,6 @@ def render_quotation_email(
         line_t = Decimal(str(it["line_total"]))
         item_rows_html.append(
             f'<tr>'
-            f'<td style="padding:8px 8px;border-bottom:1px solid {BORDER_COLOR};font-size:12px;font-weight:bold;white-space:nowrap;">{_esc(it["product_sku"])}</td>'
             f'<td style="padding:8px 8px;border-bottom:1px solid {BORDER_COLOR};font-size:12px;">{_esc(it["product_name"])}</td>'
             f'<td style="padding:8px 8px;border-bottom:1px solid {BORDER_COLOR};font-size:12px;text-align:right;">{_esc(it["quantity"])}</td>'
             f'<td style="padding:8px 8px;border-bottom:1px solid {BORDER_COLOR};font-size:12px;text-align:right;">{unit_p:.2f}</td>'
@@ -366,7 +363,6 @@ def render_quotation_email(
         ("Order Reference", _esc(order_number)),
         ("Quoted Delivery Date", _esc(quoted_delivery_date or "TBD")),
         ("Valid Until", _esc(valid_until)),
-        ("HSN Code", f'{_esc(hsn_code)} (Corrugated Boxes)'),
     ]
     if requested_due_date:
         summary_rows.insert(3, ("Requested Date", _esc(requested_due_date)))
@@ -374,17 +370,16 @@ def render_quotation_email(
     body_html = (
         f'<p style="margin:0 0 10px 0;">Dear {_esc(customer_name)},</p>'
         f'<p style="margin:0 0 12px 0;">Please find attached our official quotation PDF (<strong>{_esc(quotation_number)}</strong>) for order <strong>{_esc(order_number)}</strong>.</p>'
-        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0;background-color:#f0fdf4;border:1px solid #86efac;border-radius:8px;">'
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:14px 0;background-color:#E8F0EB;border:1px solid #C7DBD0;border-radius:8px;">'
         f'<tr><td align="center" style="padding:16px;">'
-        f'<div style="font-size:11px;font-weight:bold;text-transform:uppercase;color:#166534;letter-spacing:0.5px;">Total Quotation Amount (incl. GST)</div>'
-        f'<div style="font-size:28px;font-weight:bold;color:#065f46;margin:4px 0;">INR {total_amount:.2f}</div>'
-        f'<div style="font-size:12px;color:#15803d;">Delivery: <strong>{_esc(quoted_delivery_date or "TBD")}</strong> &nbsp;&bull;&nbsp; Valid until: <strong>{_esc(valid_until)}</strong></div>'
+        f'<div style="font-size:11px;font-weight:bold;text-transform:uppercase;color:#1B4332;letter-spacing:0.5px;">Total Quotation Amount (incl. GST)</div>'
+        f'<div style="font-size:28px;font-weight:bold;color:#1B4332;margin:4px 0;">INR {total_amount:.2f}</div>'
+        f'<div style="font-size:12px;color:#2E5945;">Delivery: <strong>{_esc(quoted_delivery_date or "TBD")}</strong> &nbsp;&bull;&nbsp; Valid until: <strong>{_esc(valid_until)}</strong></div>'
         f'</td></tr></table>'
         f'{late_note_html}'
         f'{_render_kv_table(summary_rows)}'
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid {BORDER_COLOR};border-collapse:collapse;margin-top:12px;">'
         f'<tr>'
-        f'<th align="left" style="background-color:{HEADER_BG};color:#ffffff;padding:8px;font-size:11px;">SKU</th>'
         f'<th align="left" style="background-color:{HEADER_BG};color:#ffffff;padding:8px;font-size:11px;">Product</th>'
         f'<th align="right" style="background-color:{HEADER_BG};color:#ffffff;padding:8px;font-size:11px;">Qty</th>'
         f'<th align="right" style="background-color:{HEADER_BG};color:#ffffff;padding:8px;font-size:11px;">Rate</th>'
@@ -398,7 +393,7 @@ def render_quotation_email(
         f'<td align="right" width="120" style="padding:4px 8px;font-size:13px;">INR {subtotal:.2f}</td>'
         f'</tr>'
         f'<tr>'
-        f'<td align="right" style="padding:4px 8px;font-size:13px;color:{MUTED_COLOR};">GST @ {gst_rate:.2f}% (HSN {_esc(hsn_code)})</td>'
+        f'<td align="right" style="padding:4px 8px;font-size:13px;color:{MUTED_COLOR};">GST @ {gst_rate:.2f}%</td>'
         f'<td align="right" width="120" style="padding:4px 8px;font-size:13px;">INR {gst_amount:.2f}</td>'
         f'</tr>'
         f'<tr>'
@@ -409,8 +404,8 @@ def render_quotation_email(
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0 12px 0;">'
         f'<tr>'
         f'<td align="center" style="padding:4px;">'
-        f'<a href="{confirm_href}" style="display:inline-block;background-color:#059669;color:#ffffff;text-decoration:none;font-size:14px;font-weight:bold;padding:12px 24px;border-radius:6px;margin:4px;">Confirm order</a>'
-        f'<a href="{cancel_href}" style="display:inline-block;background-color:#ffffff;color:#b91c1c;text-decoration:none;font-size:14px;font-weight:bold;padding:11px 24px;border:2px solid #dc2626;border-radius:6px;margin:4px;">Cancel</a>'
+        f'<a href="{confirm_href}" style="display:inline-block;background-color:#1B4332;color:#ffffff;text-decoration:none;font-size:14px;font-weight:bold;padding:12px 24px;border-radius:6px;margin:4px;">Confirm order</a>'
+        f'<a href="{cancel_href}" style="display:inline-block;background-color:#ffffff;color:#B45309;text-decoration:none;font-size:14px;font-weight:bold;padding:11px 24px;border:2px solid #B45309;border-radius:6px;margin:4px;">Cancel</a>'
         f'</td>'
         f'</tr>'
         f'</table>'
@@ -470,7 +465,7 @@ def render_purchase_order_email(
     ]
     for it in items:
         plain_lines.append(
-            f"- {it['code']} | {it['name']} | Qty: {it['purchase_qty']} {it['unit']} | "
+            f"- {it['name']} | Qty: {it['purchase_qty']} {it['unit']} | "
             f"Rate: INR {Decimal(str(it['unit_cost'])):.2f} | Amount: INR {Decimal(str(it['line_total'])):.2f}"
         )
     plain_lines.extend(["", f"Total Purchase Value: INR {total_amount:.2f}", "", f"Regards,\n{settings.company_name}"])
@@ -478,7 +473,6 @@ def render_purchase_order_email(
 
     item_rows_html = "".join(
         f'<tr>'
-        f'<td style="padding:7px 8px;border-bottom:1px solid {BORDER_COLOR};font-size:12px;font-weight:bold;">{_esc(it["code"])}</td>'
         f'<td style="padding:7px 8px;border-bottom:1px solid {BORDER_COLOR};font-size:12px;">{_esc(it["name"])}</td>'
         f'<td style="padding:7px 8px;border-bottom:1px solid {BORDER_COLOR};font-size:12px;text-align:right;">{_esc(it["purchase_qty"])} {_esc(it["unit"])}</td>'
         f'<td style="padding:7px 8px;border-bottom:1px solid {BORDER_COLOR};font-size:12px;text-align:right;font-weight:bold;">{Decimal(str(it["line_total"])):.2f}</td>'
@@ -491,7 +485,6 @@ def render_purchase_order_email(
         f'{_render_kv_table([("PO Number", _esc(po_number)), ("Order Ref", _esc(order_number)), ("Expected Arrival", _esc(expected_arrival_date or "TBD")), ("Payment Terms", _esc(payment_terms or "Standard"))])}'
         f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid {BORDER_COLOR};border-collapse:collapse;">'
         f'<tr>'
-        f'<th align="left" style="background-color:{HEADER_BG};color:#fff;padding:7px 8px;font-size:11px;">Code</th>'
         f'<th align="left" style="background-color:{HEADER_BG};color:#fff;padding:7px 8px;font-size:11px;">Material</th>'
         f'<th align="right" style="background-color:{HEADER_BG};color:#fff;padding:7px 8px;font-size:11px;">Qty</th>'
         f'<th align="right" style="background-color:{HEADER_BG};color:#fff;padding:7px 8px;font-size:11px;">Amount</th>'
@@ -543,7 +536,7 @@ def render_invoice_email(
             "",
             intro_text,
             f"Subtotal: INR {subtotal:.2f}",
-            f"GST ({gst_rate:.2f}%, HSN {hsn_code}): INR {gst_amount:.2f}",
+            f"GST ({gst_rate:.2f}%): INR {gst_amount:.2f}",
             f"Total Amount: INR {total_amount:.2f}",
             f"{advance_label}: INR {advance_amount:.2f}",
             f"Balance: INR {balance_amount:.2f}",
@@ -556,12 +549,12 @@ def render_invoice_email(
     body_html = (
         f'<p style="margin:0 0 10px 0;">Dear {_esc(customer_name)},</p>'
         f'<p style="margin:0 0 12px 0;">{_esc(intro_text)}</p>'
-        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0;background-color:#f0fdf4;border:1px solid #86efac;border-radius:8px;">'
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0;background-color:#E8F0EB;border:1px solid #C7DBD0;border-radius:8px;">'
         f'<tr><td align="center" style="padding:14px;">'
-        f'<div style="font-size:11px;font-weight:bold;text-transform:uppercase;color:#166534;">{_esc(due_label)}</div>'
-        f'<div style="font-size:26px;font-weight:bold;color:#065f46;margin-top:3px;">INR {amount_due_now:.2f}</div>'
+        f'<div style="font-size:11px;font-weight:bold;text-transform:uppercase;color:#1B4332;">{_esc(due_label)}</div>'
+        f'<div style="font-size:26px;font-weight:bold;color:#1B4332;margin-top:3px;">INR {amount_due_now:.2f}</div>'
         f'</td></tr></table>'
-        f'{_render_kv_table([("Invoice Number", _esc(invoice_number)), ("Order Ref", _esc(order_number)), ("HSN Code", _esc(hsn_code)), ("Subtotal", f"INR {subtotal:.2f}"), (f"GST ({gst_rate:.2f}%)", f"INR {gst_amount:.2f}"), ("Grand Total", f"INR {total_amount:.2f}"), (advance_label, f"INR {advance_amount:.2f}"), ("Balance", f"INR {balance_amount:.2f}")])}'
+        f'{_render_kv_table([("Invoice Number", _esc(invoice_number)), ("Order Ref", _esc(order_number)), ("Subtotal", f"INR {subtotal:.2f}"), (f"GST ({gst_rate:.2f}%)", f"INR {gst_amount:.2f}"), ("Grand Total", f"INR {total_amount:.2f}"), (advance_label, f"INR {advance_amount:.2f}"), ("Balance", f"INR {balance_amount:.2f}")])}'
     )
     html_body = _render_shell(
         settings=settings,

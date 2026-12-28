@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { formatIST } from "./utils/time.js";
+import { docStatusLabel } from "./utils/labels.js";
 
 export default function QuotationCard({
   order,
@@ -33,12 +34,11 @@ export default function QuotationCard({
             <strong>Quotation &amp; Approval</strong>
             {q ? (
               <>
-                <span className="badge assumed">{q.quotation_number}</span>
-                <span className={`badge qtn-${q.status}`}>{q.status.replaceAll("_", " ")}</span>
-                <span className="badge flag">HSN {q.hsn_code}</span>
+                <span className="badge neutral">{q.quotation_number}</span>
+                <span className={`badge qtn-${q.status}`}>{docStatusLabel(q.status)}</span>
               </>
             ) : (
-              <span className="badge pending">No draft yet</span>
+              <span className="badge neutral">No quote yet</span>
             )}
           </div>
           {q && (

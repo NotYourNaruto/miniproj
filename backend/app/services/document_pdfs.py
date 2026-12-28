@@ -14,13 +14,13 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from app.config import Settings
 
 
-def _header(doc_title: str, settings: Settings, accent_hex: str = "#d97706") -> Table:
+def _header(doc_title: str, settings: Settings, accent_hex: str = "#B45309") -> Table:
     styles = getSampleStyleSheet()
     title_style = ParagraphStyle(
-        "DocTitle", parent=styles["Heading1"], fontSize=17, textColor=colors.HexColor("#0f172a"), spaceAfter=2
+        "DocTitle", parent=styles["Heading1"], fontSize=17, textColor=colors.HexColor("#1B4332"), spaceAfter=2
     )
     sub_style = ParagraphStyle(
-        "DocSub", parent=styles["Normal"], fontSize=8.5, textColor=colors.HexColor("#475569"), leading=12
+        "DocSub", parent=styles["Normal"], fontSize=8.5, textColor=colors.HexColor("#5F6962"), leading=12
     )
     company_lines = f"<b>{settings.company_name}</b><br/>{settings.company_address}"
     if settings.company_gstin:
@@ -74,7 +74,7 @@ def generate_purchase_order_pdf_bytes(
     label_style = ParagraphStyle(
         "POLabel", parent=styles["Normal"], fontSize=9, textColor=colors.HexColor("#1e293b"), leading=13
     )
-    story: list[Any] = [_header("PURCHASE ORDER", settings, accent_hex="#1d4ed8"), Spacer(1, 8 * mm)]
+    story: list[Any] = [_header("PURCHASE ORDER", settings, accent_hex="#B45309"), Spacer(1, 8 * mm)]
 
     sup_block = (
         f"<b>Supplier:</b><br/>{supplier_name}<br/>{supplier_email}<br/>City: {supplier_city}"
@@ -91,8 +91,8 @@ def generate_purchase_order_pdf_bytes(
         TableStyle(
             [
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-                ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F7F5F0")),
+                ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#E5E0D5")),
                 ("LEFTPADDING", (0, 0), (-1, -1), 8),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 8),
                 ("TOPPADDING", (0, 0), (-1, -1), 8),
@@ -103,11 +103,10 @@ def generate_purchase_order_pdf_bytes(
     story.append(info)
     story.append(Spacer(1, 7 * mm))
 
-    rows: list[list[Any]] = [["Code", "Material", "Unit", "Order Qty", "Unit Cost (INR)", "Amount (INR)"]]
+    rows: list[list[Any]] = [["Material", "Unit", "Order Qty", "Unit Cost (INR)", "Amount (INR)"]]
     for it in items:
         rows.append(
             [
-                str(it["code"]),
                 str(it["name"]),
                 str(it["unit"]),
                 str(it["purchase_qty"]),
@@ -116,18 +115,18 @@ def generate_purchase_order_pdf_bytes(
             ]
         )
 
-    tbl = Table(rows, colWidths=[26 * mm, 64 * mm, 14 * mm, 22 * mm, 24 * mm, 24 * mm], repeatRows=1)
+    tbl = Table(rows, colWidths=[82 * mm, 16 * mm, 24 * mm, 26 * mm, 26 * mm], repeatRows=1)
     tbl.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1B4332")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
                 ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-                ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
-                ("ALIGN", (2, 0), (2, -1), "CENTER"),
-                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+                ("ALIGN", (1, 0), (1, -1), "CENTER"),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#E5E0D5")),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F7F5F0")]),
                 ("TOPPADDING", (0, 0), (-1, -1), 6),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
             ]
@@ -143,8 +142,8 @@ def generate_purchase_order_pdf_bytes(
                 ("FONTSIZE", (0, 0), (-1, -1), 10),
                 ("FONTNAME", (0, 0), (-1, -1), "Helvetica-Bold"),
                 ("ALIGN", (1, 0), (1, 0), "RIGHT"),
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#eff6ff")),
-                ("LINEABOVE", (0, 0), (-1, 0), 1.0, colors.HexColor("#1d4ed8")),
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#E8F0EB")),
+                ("LINEABOVE", (0, 0), (-1, 0), 1.0, colors.HexColor("#1B4332")),
                 ("TOPPADDING", (0, 0), (-1, -1), 6),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
             ]
@@ -180,7 +179,7 @@ def generate_invoice_pdf_bytes(
     """Render a fresh Proforma Invoice or Tax Invoice PDF in memory from DB."""
     is_tax = invoice_type == "tax"
     title = "TAX INVOICE" if is_tax else "PROFORMA INVOICE"
-    accent = "#047857" if is_tax else "#d97706"
+    accent = "#1B4332" if is_tax else "#B45309"
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -209,7 +208,7 @@ def generate_invoice_pdf_bytes(
         f"<b>Invoice #:</b> {invoice_number}<br/>"
         f"<b>Order Ref:</b> {order_number}<br/>"
         f"<b>Date:</b> {invoice_date.isoformat()}<br/>"
-        f"<b>HSN Code:</b> {hsn_code}"
+        f"<b>HSN Code:</b> {'Per item' if hsn_code == 'Multiple' else hsn_code}"
     )
     if dispatched_date:
         meta_lines += f"<br/><b>Dispatched:</b> {dispatched_date.isoformat()}"
@@ -219,8 +218,8 @@ def generate_invoice_pdf_bytes(
         TableStyle(
             [
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-                ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F7F5F0")),
+                ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#E5E0D5")),
                 ("LEFTPADDING", (0, 0), (-1, -1), 8),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 8),
                 ("TOPPADDING", (0, 0), (-1, -1), 8),
@@ -231,30 +230,30 @@ def generate_invoice_pdf_bytes(
     story.append(info)
     story.append(Spacer(1, 7 * mm))
 
-    rows: list[list[Any]] = [["SKU", "Description", "HSN", "Qty", "Unit Price (INR)", "Amount (INR)"]]
+    rows: list[list[Any]] = [["Product", "HSN", "Qty", "Unit Price (INR)", "Amount (INR)"]]
     for it in items:
+        item_hsn = str(it.get("hsn_code") or hsn_code or "")
         rows.append(
             [
-                str(it["product_sku"]),
                 str(it["product_name"]),
-                hsn_code,
+                item_hsn,
                 str(it["quantity"]),
                 f"{Decimal(str(it['unit_price'])):.2f}",
                 f"{Decimal(str(it['line_total'])):.2f}",
             ]
         )
-    tbl = Table(rows, colWidths=[28 * mm, 64 * mm, 16 * mm, 16 * mm, 25 * mm, 25 * mm], repeatRows=1)
+    tbl = Table(rows, colWidths=[88 * mm, 20 * mm, 16 * mm, 25 * mm, 25 * mm], repeatRows=1)
     tbl.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1B4332")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
                 ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-                ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
-                ("ALIGN", (2, 0), (2, -1), "CENTER"),
-                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+                ("ALIGN", (1, 0), (1, -1), "CENTER"),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#E5E0D5")),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F7F5F0")]),
                 ("TOPPADDING", (0, 0), (-1, -1), 6),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
             ]
@@ -265,7 +264,7 @@ def generate_invoice_pdf_bytes(
 
     total_rows = [
         ["Subtotal", f"INR {subtotal:.2f}"],
-        [f"GST @ {gst_rate:.2f}% (HSN {hsn_code})", f"INR {gst_amount:.2f}"],
+        [f"GST @ {gst_rate:.2f}%", f"INR {gst_amount:.2f}"],
         ["Grand Total", f"INR {total_amount:.2f}"],
         [f"Advance as per proforma ({advance_percent:.0f}%)", f"INR {advance_amount:.2f}"],
         ["Balance", f"INR {balance_amount:.2f}"],

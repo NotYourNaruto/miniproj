@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { formatIST } from "./utils/time.js";
+import { docStatusLabel } from "./utils/labels.js";
 
 export default function FulfillmentPanel({ order, onOrderChanged }) {
   const [data, setData] = useState(null);
@@ -94,9 +95,9 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
       <div className="feasibility-header">
         <div>
           <div style={{ display: "flex", gap: "0.45rem", alignItems: "center", flexWrap: "wrap" }}>
-            <strong>Fulfillment (POs, Production &amp; Invoices)</strong>
+            <strong>Suppliers, Production &amp; Invoices</strong>
             {data?.machine_bookings_count > 0 && (
-              <span className="badge assumed">{data.machine_bookings_count} machine booking(s)</span>
+              <span className="badge neutral">{data.machine_bookings_count} scheduled run(s)</span>
             )}
           </div>
           <div className="small muted" style={{ marginTop: "0.2rem" }}>
@@ -142,7 +143,7 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
             <div>
               <strong>Reserved:</strong>{" "}
               {notice.reservedAllocations
-                .map((a) => `${a.order_number} (+${a.reserved_added} ${a.code})`)
+                .map((a) => `${a.order_number} (+${a.reserved_added} ${a.name || a.code})`)
                 .join(", ")}
             </div>
           )}
@@ -169,8 +170,8 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
           <div className="section-label">Stock Reservations</div>
           <div className="chip-row">
             {data.reservations.map((r) => (
-              <span key={r.id} className={`badge ${r.status === "active" ? "assumed" : r.status === "consumed" ? "received" : "pending"}`}>
-                {r.code}: {r.quantity} ({r.status})
+              <span key={r.id} className={`badge ${r.status === "active" ? "green" : "neutral"}`}>
+                {r.name || r.code}: {r.quantity} ({docStatusLabel(r.status)})
               </span>
             ))}
           </div>
@@ -181,8 +182,8 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
         <div style={{ marginBottom: "0.8rem" }}>
           <div className="section-label">
             Production Request — {data.production_request.pr_number}{" "}
-            <span className={`badge ${data.production_request.status === "cancelled" ? "escalated" : "received"}`}>
-              {data.production_request.status}
+            <span className={`badge ${data.production_request.status === "cancelled" ? "amber" : "green"}`}>
+              {docStatusLabel(data.production_request.status)}
             </span>
           </div>
           <div className="small muted">
@@ -224,14 +225,14 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
                   <td>
                     {po.items_json.map((it) => (
                       <div key={it.code} className="small">
-                        {it.code} × {it.purchase_qty} {it.unit}
+                        {it.name} × {it.purchase_qty} {it.unit}
                       </div>
                     ))}
                   </td>
                   <td><strong>{po.total_amount}</strong></td>
                   <td>{po.expected_arrival_date || "—"}</td>
                   <td>
-                    <span className={`badge po-${po.status}`}>{po.status.replaceAll("_", " ")}</span>
+                    <span className={`badge po-${po.status}`}>{docStatusLabel(po.status)}</span>
                     {po.sent_at && <div className="small muted">{formatIST(po.sent_at)} IST</div>}
                     {po.send_error && <div className="small" style={{ color: "#b91c1c" }}>{po.send_error}</div>}
                     {po.notes && <div className="small muted">{po.notes}</div>}
@@ -316,7 +317,7 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
 
       {data?.invoices?.length > 0 && (
         <div style={{ overflowX: "auto" }}>
-          <div className="section-label">Invoices (HSN 4819)</div>
+          <div className="section-label">Invoices</div>
           <table className="mini-table">
             <thead>
               <tr>
@@ -340,7 +341,7 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
                   <td>{inv.balance_amount}</td>
                   <td><strong>{inv.amount_due_now}</strong></td>
                   <td>
-                    <span className={`badge po-${inv.status}`}>{inv.status.replaceAll("_", " ")}</span>
+                    <span className={`badge po-${inv.status}`}>{docStatusLabel(inv.status)}</span>
                     {inv.send_error && <div className="small" style={{ color: "#b91c1c" }}>{inv.send_error}</div>}
                   </td>
                   <td>
@@ -457,7 +458,7 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
                 <div>
                   <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
                     <strong>{dn.subject}</strong>
-                    <span className={`badge po-${dn.status}`}>{dn.status.replaceAll("_", " ")}</span>
+                    <span className={`badge po-${dn.status}`}>{docStatusLabel(dn.status)}</span>
                   </div>
                   <div className="small muted">
                     To: {dn.recipient_email} • Quoted: {dn.quoted_delivery_date || "—"} → Revised:{" "}

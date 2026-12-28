@@ -147,14 +147,14 @@ class TestRelativeDateFallback(unittest.TestCase):
                     seed_database(db)
 
                     def fake_extractor(_body, _subj, _recv, _cfg):
-                        # Reproduce exact Gemini output for ORD-2026-1013!
+                        # Reproduce Gemini returning due_date=None and putting "20 din mein" in notes
                         return ExtractedOrderPayload(
                             intent="new_order",
                             items=[
                                 ExtractedOrderItem(
-                                    product_description="5 ply export carton",
-                                    ply=5,
-                                    quantity=5000,
+                                    product_description="herbal shampoo",
+                                    pack_size="200ml",
+                                    quantity=200,
                                 )
                             ],
                             due_date=None,
@@ -167,8 +167,8 @@ class TestRelativeDateFallback(unittest.TestCase):
                         sender_email="buyer@test.example",
                         sender_name="Test Buyer",
                         subject="test order 5",
-                        raw_text="5000 5 ply export carton, 20 din mein, Nashik delivery",
-                        cleaned_text="5000 5 ply export carton, 20 din mein, Nashik delivery",
+                        raw_text="200 herbal shampoo 200ml, 20 din mein, Nashik delivery",
+                        cleaned_text="200 herbal shampoo 200ml, 20 din mein, Nashik delivery",
                         received_at=self.received_utc_same_day,
                     )
                     sent_replies = []

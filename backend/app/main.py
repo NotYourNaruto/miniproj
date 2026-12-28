@@ -29,8 +29,8 @@ async def lifespan(_app: FastAPI):
 settings = get_settings()
 
 app = FastAPI(
-    title="Corrugated Box Order Fulfillment API",
-    version="0.2.0",
+    title="GreenLeaf Wellness Order Fulfillment API",
+    version="1.0.0",
     lifespan=lifespan,
 )
 

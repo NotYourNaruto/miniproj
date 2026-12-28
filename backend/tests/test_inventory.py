@@ -33,7 +33,7 @@ from app.models import (
     SupplierMaterial,
 )
 from app.routers.inventory import _serialize_payload
-from app.seed import seed_database
+from tests.fixtures import seed_test_fixtures
 from app.services import quotation_pdf as quotation_pdf_mod
 from app.services.feasibility import get_today_ist, run_feasibility_check
 from app.services.fulfillment import (
@@ -102,7 +102,7 @@ class TestInventoryTask7(unittest.TestCase):
         Base.metadata.create_all(bind=self.engine)
         self.Session = sessionmaker(bind=self.engine, autoflush=False, autocommit=False, future=True)
         self.db = self.Session()
-        seed_database(self.db)
+        seed_test_fixtures(self.db)
         self.settings = make_settings()
         self.today = get_today_ist("Asia/Kolkata")
 
@@ -170,10 +170,10 @@ class TestInventoryTask7(unittest.TestCase):
         return order
 
     def test_summary_and_supplier_catalog(self) -> None:
-        rm_inv = self._get_rm_inv("RM-KL230")
+        rm_inv = self._get_rm_inv("RM-COCO")
         rm_inv.quantity_on_hand = Decimal("10.0000")
         rm_inv.quantity_reserved = Decimal("10.0000")
-        fg_inv = self._get_prod_inv("BOX-PZA-E")
+        fg_inv = self._get_prod_inv("GL-NS-100")
         fg_inv.reorder_level = Decimal("500.0000")
         fg_inv.quantity_on_hand = Decimal("100.0000")
         fg_inv.quantity_reserved = Decimal("0.0000")
@@ -188,7 +188,7 @@ class TestInventoryTask7(unittest.TestCase):
         )
 
         items = list_inventory_items(self.db, item_type="raw_material")
-        target = next(i for i in items if i["code"] == "RM-KL230")
+        target = next(i for i in items if i["code"] == "RM-COCO")
         self.assertEqual(target["status"], "out_of_stock")
         self.assertEqual(target["quantity_available"], "0.0000")
 
@@ -201,7 +201,7 @@ class TestInventoryTask7(unittest.TestCase):
 
     def test_add_and_adjust_validation_and_history(self) -> None:
         self._close_seeded_orders()
-        inv = self._get_rm_inv("RM-KL150")
+        inv = self._get_rm_inv("RM-ALOE")
         inv.quantity_on_hand = Decimal("500.0000")
         inv.quantity_reserved = Decimal("200.0000")
         self.db.commit()
@@ -265,32 +265,32 @@ class TestInventoryTask7(unittest.TestCase):
     def test_two_short_orders_compete_earliest_due_date_first(self) -> None:
         self._close_seeded_orders()
         # Zero out RM-KL230 and finished BOX-DW-5P so both orders need RM-KL230 cleanly
-        kl230 = self._get_rm_inv("RM-KL230")
+        kl230 = self._get_rm_inv("RM-COCO")
         kl230.quantity_on_hand = Decimal("0.0000")
         kl230.quantity_reserved = Decimal("0.0000")
-        dw_fg = self._get_prod_inv("BOX-DW-5P")
+        dw_fg = self._get_prod_inv("GL-HO-200")
         dw_fg.quantity_on_hand = Decimal("0.0000")
         dw_fg.quantity_reserved = Decimal("0.0000")
         # Ensure other materials are plentiful
-        for code in ("RM-KL150", "RM-FM120", "RM-ADH-ST", "RM-INK-WB", "RM-WIR-CP"):
+        for code in ("RM-ALOE", "RM-NEEM", "RM-FRAG", "RM-BTL", "RM-CTN", "RM-LBL"):
             rm_inv = self._get_rm_inv(code)
             rm_inv.quantity_on_hand = Decimal("50000.0000")
             rm_inv.quantity_reserved = Decimal("0.0000")
         self.db.commit()
 
         # Create LATER due date order first (id is smaller) and EARLIER due date order second!
-        late_order = self._create_order("ORD-COMP-LATE", "BOX-DW-5P", 100, due_days=14)
-        early_order = self._create_order("ORD-COMP-EARLY", "BOX-DW-5P", 100, due_days=5)
+        late_order = self._create_order("ORD-COMP-LATE", "GL-HO-200", 100, due_days=14)
+        early_order = self._create_order("ORD-COMP-EARLY", "GL-HO-200", 100, due_days=5)
 
         run_feasibility_check(self.db, late_order.id, reference_date=self.today)
         run_feasibility_check(self.db, early_order.id, reference_date=self.today)
         execute_order_fulfillment(self.db, late_order.id, settings=self.settings, reference_date=self.today)
         execute_order_fulfillment(self.db, early_order.id, settings=self.settings, reference_date=self.today)
 
-        # Find exact RM-KL230 need for 100 BOX-DW-5P
+        # Find exact RM-COCO need for 100 GL-HO-200
         check = run_feasibility_check(self.db, early_order.id, reference_date=self.today)
         need_each = Decimal(
-            str(next(m["needed"] for m in check.details_json["materials"] if m["code"] == "RM-KL230"))
+            str(next(m["needed"] for m in check.details_json["materials"] if m["code"] == "RM-COCO"))
         )
 
         # Add enough for early_order + 10 kg leftover (not enough for late_order!)
@@ -345,27 +345,27 @@ class TestInventoryTask7(unittest.TestCase):
 
     def test_draft_po_cancelled_and_sent_or_simulated_po_and_sent_quote_only_warn(self) -> None:
         self._close_seeded_orders()
-        kl230 = self._get_rm_inv("RM-KL230")
+        kl230 = self._get_rm_inv("RM-COCO")
         kl230.quantity_on_hand = Decimal("0.0000")
         kl230.quantity_reserved = Decimal("0.0000")
-        dw_fg = self._get_prod_inv("BOX-DW-5P")
+        dw_fg = self._get_prod_inv("GL-HO-200")
         dw_fg.quantity_on_hand = Decimal("0.0000")
         dw_fg.quantity_reserved = Decimal("0.0000")
-        for code in ("RM-KL150", "RM-FM120", "RM-ADH-ST", "RM-INK-WB", "RM-WIR-CP"):
+        for code in ("RM-ALOE", "RM-NEEM", "RM-FRAG", "RM-BTL", "RM-CTN", "RM-LBL"):
             rm_inv = self._get_rm_inv(code)
             rm_inv.quantity_on_hand = Decimal("50000.0000")
             rm_inv.quantity_reserved = Decimal("0.0000")
         self.db.commit()
 
         # Order 1: draft PO + draft PR (both should be updated/cancelled automatically)
-        ord_draft = self._create_order("ORD-PO-DRAFT", "BOX-DW-5P", 100, due_days=12)
+        ord_draft = self._create_order("ORD-PO-DRAFT", "GL-HO-200", 100, due_days=12)
         run_feasibility_check(self.db, ord_draft.id, reference_date=self.today)
         execute_order_fulfillment(self.db, ord_draft.id, settings=self.settings, reference_date=self.today)
         draft_po = self.db.scalars(select(PurchaseOrder).where(PurchaseOrder.order_id == ord_draft.id)).one()
         self.assertEqual(draft_po.status, "draft")
 
         # Order 2: sent PO + sent quotation (must NOT be modified, must emit warnings)
-        ord_sent = self._create_order("ORD-PO-SENT", "BOX-DW-5P", 100, due_days=15)
+        ord_sent = self._create_order("ORD-PO-SENT", "GL-HO-200", 100, due_days=15)
         run_feasibility_check(self.db, ord_sent.id, reference_date=self.today)
         qtn_sent = create_or_refresh_draft_quotation(
             self.db, ord_sent.id, settings=self.settings, reference_date=self.today
@@ -381,7 +381,7 @@ class TestInventoryTask7(unittest.TestCase):
         self.db.commit()
 
         # Order 3: simulated PO (must NOT be modified, must emit warning)
-        ord_sim = self._create_order("ORD-PO-SIM", "BOX-DW-5P", 100, due_days=18)
+        ord_sim = self._create_order("ORD-PO-SIM", "GL-HO-200", 100, due_days=18)
         run_feasibility_check(self.db, ord_sim.id, reference_date=self.today)
         execute_order_fulfillment(self.db, ord_sim.id, settings=self.settings, reference_date=self.today)
         sim_po = self.db.scalars(select(PurchaseOrder).where(PurchaseOrder.order_id == ord_sim.id)).one()
@@ -421,21 +421,21 @@ class TestInventoryTask7(unittest.TestCase):
 
     def test_po_received_prioritizes_own_order_and_dispatch_logs_movements(self) -> None:
         self._close_seeded_orders()
-        kl230 = self._get_rm_inv("RM-KL230")
+        kl230 = self._get_rm_inv("RM-COCO")
         kl230.quantity_on_hand = Decimal("0.0000")
         kl230.quantity_reserved = Decimal("0.0000")
-        dw_fg = self._get_prod_inv("BOX-DW-5P")
+        dw_fg = self._get_prod_inv("GL-HO-200")
         dw_fg.quantity_on_hand = Decimal("0.0000")
         dw_fg.quantity_reserved = Decimal("0.0000")
-        for code in ("RM-KL150", "RM-FM120", "RM-ADH-ST", "RM-INK-WB", "RM-WIR-CP"):
+        for code in ("RM-ALOE", "RM-NEEM", "RM-FRAG", "RM-BTL", "RM-CTN", "RM-LBL"):
             rm_inv = self._get_rm_inv(code)
             rm_inv.quantity_on_hand = Decimal("50000.0000")
             rm_inv.quantity_reserved = Decimal("0.0000")
         self.db.commit()
 
         # Earlier due order has NO PO receiving yet; LATER due order receives its PO!
-        early_ord = self._create_order("ORD-PRIO-EARLY", "BOX-DW-5P", 100, due_days=5)
-        late_ord = self._create_order("ORD-PRIO-LATE", "BOX-DW-5P", 100, due_days=20)
+        early_ord = self._create_order("ORD-PRIO-EARLY", "GL-HO-200", 100, due_days=5)
+        late_ord = self._create_order("ORD-PRIO-LATE", "GL-HO-200", 100, due_days=20)
         run_feasibility_check(self.db, early_ord.id, reference_date=self.today)
         run_feasibility_check(self.db, late_ord.id, reference_date=self.today)
         execute_order_fulfillment(self.db, early_ord.id, settings=self.settings, reference_date=self.today)

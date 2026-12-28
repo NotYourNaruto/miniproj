@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { formatIST } from "./utils/time.js";
+import {
+  feasibilityLabel,
+  reasonCodeLabel,
+  supplierStatusLabel,
+} from "./utils/labels.js";
 
 export default function FeasibilityCard({
   order,
@@ -58,14 +63,14 @@ export default function FeasibilityCard({
       <div className="feasibility-header">
         <div>
           <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-            <strong>Feasibility Check</strong>
+            <strong>Stock &amp; Schedule Check</strong>
             {f ? (
-              <span className={`badge feas-${f.result}`}>{f.result}</span>
+              <span className={`badge feas-${f.result}`}>{feasibilityLabel(f.result)}</span>
             ) : (
-              <span className="badge pending">Not checked yet</span>
+              <span className="badge neutral">Not checked yet</span>
             )}
             {f?.details_json?.dates_note && (
-              <span className="badge flag">{f.details_json.dates_note}</span>
+              <span className="badge amber">{f.details_json.dates_note}</span>
             )}
           </div>
           {f && (
@@ -98,7 +103,7 @@ export default function FeasibilityCard({
           {f.reasons?.length > 0 && (
             <div className="chip-row" style={{ marginBottom: "0.7rem" }}>
               {f.reasons.map((r) => (
-                <span key={r} className="badge missing">{r}</span>
+                <span key={r} className="badge amber">{reasonCodeLabel(r)}</span>
               ))}
             </div>
           )}
@@ -136,11 +141,11 @@ export default function FeasibilityCard({
             <div className="field-tile">
               <div className="lbl">Customer Due Date</div>
               <div>
-                <strong style={{ color: f.details_json.is_past_due ? "#b91c1c" : "inherit" }}>
+                <strong style={{ color: f.details_json.is_past_due ? "#B45309" : "inherit" }}>
                   {f.details_json.due_date || "TBD"}
                 </strong>
                 {f.details_json.is_past_due && (
-                  <div className="small" style={{ color: "#b91c1c", fontWeight: 600 }}>Past due</div>
+                  <div className="small" style={{ color: "#B45309", fontWeight: 600 }}>Past due</div>
                 )}
               </div>
             </div>
@@ -162,7 +167,7 @@ export default function FeasibilityCard({
                 <tbody>
                   {f.details_json.items.map((it) => (
                     <tr key={it.product_id}>
-                      <td><strong>{it.product_sku}</strong> — {it.product_name}</td>
+                      <td><strong>{it.product_name}</strong></td>
                       <td>{it.ordered_qty}</td>
                       <td>{it.finished_available} <span className="muted small">({it.finished_on_hand} − {it.finished_reserved})</span></td>
                       <td>{it.stock_used}</td>
@@ -176,7 +181,7 @@ export default function FeasibilityCard({
 
           {f.details_json.materials?.length > 0 && (
             <div style={{ marginBottom: "0.8rem" }}>
-              <div className="section-label">Raw Material Check (BOM incl. Waste)</div>
+              <div className="section-label">Raw Material Check (Recipe incl. Waste)</div>
               <table className="mini-table">
                 <thead>
                   <tr>
@@ -191,7 +196,7 @@ export default function FeasibilityCard({
                 <tbody>
                   {f.details_json.materials.map((m) => (
                     <tr key={m.code} className={m.is_short ? "row-short" : ""}>
-                      <td><strong>{m.code}</strong> — {m.name}</td>
+                      <td><strong>{m.name}</strong></td>
                       <td>{m.unit}</td>
                       <td>{m.waste_pct}%</td>
                       <td>{m.needed}</td>
@@ -235,9 +240,9 @@ export default function FeasibilityCard({
                 <tbody>
                   {f.details_json.timeline.map((step, idx) => (
                     <tr key={idx} className={step.blocked_reason ? "row-short" : ""}>
-                      <td>{step.product_sku}</td>
+                      <td>{step.product_name || step.product_sku}</td>
                       <td>#{step.sequence}</td>
-                      <td>{step.machine_code} ({step.machine_name})</td>
+                      <td>{step.machine_name}</td>
                       <td>
                         <span className={`badge ${step.machine_status === "operational" ? "received" : "escalated"}`}>
                           {step.machine_status}
@@ -264,9 +269,9 @@ export default function FeasibilityCard({
               <div className="feasibility-header">
                 <div>
                   <div style={{ display: "flex", gap: "0.45rem", alignItems: "center", flexWrap: "wrap" }}>
-                    <strong>Supplier Selection (Recommendation Only)</strong>
-                    <span className={`badge sup-${sr.status}`}>{sr.status.replaceAll("_", " ")}</span>
-                    <span className={`badge ${sr.meets_due_date ? "received" : "escalated"}`}>
+                    <strong>Supplier Comparison</strong>
+                    <span className={`badge sup-${sr.status}`}>{supplierStatusLabel(sr.status)}</span>
+                    <span className={`badge ${sr.meets_due_date ? "green" : "amber"}`}>
                       {sr.meets_due_date ? "Meets due date" : "Misses due date"}
                     </span>
                   </div>
@@ -320,7 +325,7 @@ export default function FeasibilityCard({
                 <div className="field-tile">
                   <div className="lbl">New Expected Delivery</div>
                   <div>
-                    <strong style={{ color: sr.meets_due_date ? "#047857" : "#b91c1c" }}>
+                    <strong style={{ color: sr.meets_due_date ? "#1B4332" : "#B45309" }}>
                       {sr.new_expected_delivery_date || "Blocked"}
                     </strong>
                     {f.details_json.due_date && (
@@ -338,7 +343,7 @@ export default function FeasibilityCard({
                 return (
                   <div key={mat.code} style={{ marginBottom: "0.9rem" }}>
                     <div className="section-label">
-                      {mat.code} — {mat.name} (Shortage: {mat.shortage} {mat.unit})
+                      {mat.name} (Shortage: {mat.shortage} {mat.unit})
                     </div>
                     <div className="explanation-line">{mat.explanation}</div>
                     <div style={{ overflowX: "auto" }}>

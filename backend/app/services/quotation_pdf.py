@@ -54,7 +54,7 @@ def _build_pdf_document(
         "QTNTitle",
         parent=styles["Heading1"],
         fontSize=18,
-        textColor=colors.HexColor("#0f172a"),
+        textColor=colors.HexColor("#1B4332"),
         spaceAfter=2,
     )
     sub_style = ParagraphStyle(
@@ -103,7 +103,7 @@ def _build_pdf_document(
             [
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("ALIGN", (1, 0), (1, 0), "RIGHT"),
-                ("LINEBELOW", (0, 0), (-1, 0), 1.5, colors.HexColor("#d97706")),
+                ("LINEBELOW", (0, 0), (-1, 0), 1.5, colors.HexColor("#B45309")),
                 ("BOTTOMPADDING", (0, 0), (-1, 0), 8),
             ]
         )
@@ -122,7 +122,7 @@ def _build_pdf_document(
         f"<b>Order Ref:</b> {order_number}<br/>"
         f"<b>Quotation Date:</b> {quotation_date.isoformat()}<br/>"
         f"<b>Valid Until:</b> {valid_until.isoformat()}<br/>"
-        f"<b>HSN Code:</b> {hsn_code} (Corrugated Boxes)"
+        f"<b>HSN Code:</b> {'Per item' if hsn_code == 'Multiple' else hsn_code}"
     )
     info_table = Table(
         [[Paragraph(cust_block, label_style), Paragraph(meta_block, label_style)]],
@@ -132,8 +132,8 @@ def _build_pdf_document(
         TableStyle(
             [
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-                ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F7F5F0")),
+                ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#E5E0D5")),
                 ("LEFTPADDING", (0, 0), (-1, -1), 8),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 8),
                 ("TOPPADDING", (0, 0), (-1, -1), 8),
@@ -154,14 +154,14 @@ def _build_pdf_document(
     story.append(Spacer(1, 6 * mm))
 
     rows: list[list[Any]] = [
-        ["SKU", "Description", "HSN", "Qty", "Unit Price (INR)", "Amount (INR)"]
+        ["Product", "HSN", "Qty", "Unit Price (INR)", "Amount (INR)"]
     ]
     for item in items:
+        item_hsn = str(item.get("hsn_code") or hsn_code or "")
         rows.append(
             [
-                str(item["product_sku"]),
                 str(item["product_name"]),
-                hsn_code,
+                item_hsn,
                 str(item["quantity"]),
                 f"{Decimal(str(item['unit_price'])):.2f}",
                 f"{Decimal(str(item['line_total'])):.2f}",
@@ -170,20 +170,20 @@ def _build_pdf_document(
 
     item_table = Table(
         rows,
-        colWidths=[28 * mm, 64 * mm, 16 * mm, 16 * mm, 25 * mm, 25 * mm],
+        colWidths=[88 * mm, 20 * mm, 16 * mm, 25 * mm, 25 * mm],
         repeatRows=1,
     )
     item_table.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1B4332")),
                 ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
                 ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-                ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
-                ("ALIGN", (2, 0), (2, -1), "CENTER"),
-                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#cbd5e1")),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+                ("ALIGN", (1, 0), (1, -1), "CENTER"),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#E5E0D5")),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F7F5F0")]),
                 ("TOPPADDING", (0, 0), (-1, -1), 6),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
                 ("LEFTPADDING", (0, 0), (-1, -1), 5),
@@ -194,10 +194,11 @@ def _build_pdf_document(
     story.append(item_table)
     story.append(Spacer(1, 5 * mm))
 
+    gst_label = f"GST @ {gst_rate:.2f}%"
     totals_table = Table(
         [
             ["Subtotal", f"INR {subtotal:.2f}"],
-            [f"GST @ {gst_rate:.2f}% (HSN {hsn_code})", f"INR {gst_amount:.2f}"],
+            [gst_label, f"INR {gst_amount:.2f}"],
             ["Grand Total", f"INR {total_amount:.2f}"],
         ],
         colWidths=[60 * mm, 35 * mm],
@@ -209,8 +210,8 @@ def _build_pdf_document(
                 ("FONTSIZE", (0, 0), (-1, -1), 9.5),
                 ("ALIGN", (0, 0), (0, -1), "LEFT"),
                 ("ALIGN", (1, 0), (1, -1), "RIGHT"),
-                ("LINEABOVE", (0, 2), (-1, 2), 1.0, colors.HexColor("#0f172a")),
-                ("BACKGROUND", (0, 2), (-1, 2), colors.HexColor("#f1f5f9")),
+                ("LINEABOVE", (0, 2), (-1, 2), 1.0, colors.HexColor("#1B4332")),
+                ("BACKGROUND", (0, 2), (-1, 2), colors.HexColor("#E8F0EB")),
                 ("FONTNAME", (0, 2), (-1, 2), "Helvetica-Bold"),
                 ("TOPPADDING", (0, 0), (-1, -1), 5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 5),

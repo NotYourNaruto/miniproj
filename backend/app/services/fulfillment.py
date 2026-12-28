@@ -134,15 +134,17 @@ def _compute_invoice_figures_from_snapshot(
                     "product_id": oi.product_id,
                     "product_sku": oi.product.sku,
                     "product_name": oi.product.name,
+                    "hsn_code": oi.product.hsn_code,
                     "quantity": oi.quantity,
                     "unit_price": f"{unit_p:.2f}",
                     "line_total": f"{line_t:.2f}",
                 }
             )
+        distinct_hsns = sorted({str(it.get("hsn_code") or "") for it in items_json if it.get("hsn_code")})
+        hsn_code = distinct_hsns[0] if len(distinct_hsns) == 1 else ("Multiple" if len(distinct_hsns) > 1 else cfg.quotation_hsn_code)
         gst_rate = cfg.quotation_gst_rate.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
         gst_amount = (subtotal * gst_rate / Decimal("100")).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
         total_amount = (subtotal + gst_amount).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
-        hsn_code = cfg.quotation_hsn_code
 
     advance_amount = (total_amount * ADVANCE_PERCENT / Decimal("100")).quantize(
         MONEY_QUANT, rounding=ROUND_HALF_UP
@@ -1012,14 +1014,15 @@ def get_order_fulfillment_summary(db: Session, order_id: int) -> dict[str, Any]:
     if order is None:
         raise LookupError(f"Order {order_id} not found.")
 
-    prod_by_id = {p.id: p.sku for p in db.scalars(select(Product)).all()}
-    rm_by_id = {rm.id: rm.code for rm in db.scalars(select(RawMaterial)).all()}
+    prod_by_id = {p.id: (p.sku, p.name) for p in db.scalars(select(Product)).all()}
+    rm_by_id = {rm.id: (rm.code, rm.name) for rm in db.scalars(select(RawMaterial)).all()}
 
     reservations = [
         {
             "id": r.id,
             "item_type": r.item_type,
-            "code": prod_by_id.get(r.product_id) if r.item_type == "product" else rm_by_id.get(r.raw_material_id),
+            "code": (prod_by_id.get(r.product_id) or (None, None))[0] if r.item_type == "product" else (rm_by_id.get(r.raw_material_id) or (None, None))[0],
+            "name": (prod_by_id.get(r.product_id) or (None, None))[1] if r.item_type == "product" else (rm_by_id.get(r.raw_material_id) or (None, None))[1],
             "quantity": f"{r.quantity:.4f}",
             "status": r.status,
             "created_at": r.created_at,

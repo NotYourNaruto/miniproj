@@ -8,6 +8,11 @@ backend/data/*.db
 backend/data/*.db-journal
 backend/data/*.db-wal
 backend/data/*.db-shm
+backend/data/*.bak
+backend/data/*backup*
+backend/data/quotations/
+backend/data/quotations/*.pdf
+backend/data/quotations_box_backup*/
 backend/data/email_previews/
 
 # Node / Vite

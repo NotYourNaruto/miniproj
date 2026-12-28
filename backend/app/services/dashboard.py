@@ -469,12 +469,12 @@ def get_dashboard_data(
         .order_by(StockMovement.created_at.desc())
         .limit(6)
     ).unique().all():
-        code = mv.raw_material.code if mv.raw_material else (mv.product.sku if mv.product else f"INV-{mv.inventory_id}")
+        name = mv.raw_material.name if mv.raw_material else (mv.product.name if mv.product else f"Item #{mv.inventory_id}")
         sign = "+" if mv.quantity_change > 0 else ""
         activity.append(
             {
                 "kind": "stock",
-                "title": f"Stock {mv.movement_type.replace('_', ' ')}: {code} ({sign}{mv.quantity_change:.2f})",
+                "title": f"Stock {mv.movement_type.replace('_', ' ')}: {name} ({sign}{mv.quantity_change:.2f})",
                 "detail": mv.reason,
                 "link": "/inventory",
                 "timestamp": mv.created_at,

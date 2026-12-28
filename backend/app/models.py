@@ -86,20 +86,15 @@ class Customer(Base):
 class Product(Base):
     __tablename__ = "products"
     __table_args__ = (
-        CheckConstraint("ply_count IN (3, 5, 7)", name="ck_products_ply_count"),
-        CheckConstraint("length_mm > 0 AND width_mm > 0 AND height_mm > 0", name="ck_products_dimensions_positive"),
         CheckConstraint("unit_price >= 0", name="ck_products_unit_price_non_negative"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     sku: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
-    box_type: Mapped[str] = mapped_column(String(80), nullable=False)
-    ply_count: Mapped[int] = mapped_column(Integer, nullable=False)
-    flute_type: Mapped[str] = mapped_column(String(10), nullable=False)
-    length_mm: Mapped[int] = mapped_column(Integer, nullable=False)
-    width_mm: Mapped[int] = mapped_column(Integer, nullable=False)
-    height_mm: Mapped[int] = mapped_column(Integer, nullable=False)
+    category: Mapped[str] = mapped_column(String(80), nullable=False)
+    pack_size: Mapped[str] = mapped_column(String(40), nullable=False)
+    hsn_code: Mapped[str] = mapped_column(String(20), nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -118,7 +113,6 @@ class RawMaterial(Base):
     __tablename__ = "raw_materials"
     __table_args__ = (
         CheckConstraint("reorder_point >= 0", name="ck_raw_materials_reorder_non_negative"),
-        CheckConstraint("gsm IS NULL OR gsm > 0", name="ck_raw_materials_gsm_positive"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
@@ -126,7 +120,6 @@ class RawMaterial(Base):
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     category: Mapped[str] = mapped_column(String(80), nullable=False)
     unit: Mapped[str] = mapped_column(String(30), nullable=False)
-    gsm: Mapped[int | None] = mapped_column(Integer, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     reorder_point: Mapped[Decimal] = mapped_column(Numeric(12, 4, asdecimal=True), nullable=False, default=Decimal("0"))
 
@@ -536,7 +529,7 @@ class Quotation(Base):
         Integer, ForeignKey("order_supplier_recommendations.id", ondelete="SET NULL"), nullable=True
     )
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft", index=True)
-    hsn_code: Mapped[str] = mapped_column(String(20), nullable=False, default="4819")
+    hsn_code: Mapped[str] = mapped_column(String(20), nullable=False, default="")
     items_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
     subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
     gst_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2, asdecimal=True), nullable=False)
@@ -702,7 +695,7 @@ class Invoice(Base):
     )
     invoice_type: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft", index=True)
-    hsn_code: Mapped[str] = mapped_column(String(20), nullable=False, default="4819")
+    hsn_code: Mapped[str] = mapped_column(String(20), nullable=False, default="")
     items_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
     subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
     gst_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2, asdecimal=True), nullable=False)

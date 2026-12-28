@@ -217,11 +217,20 @@ def _populate_and_render_quotation(
                 "product_id": oi.product_id,
                 "product_sku": oi.product.sku,
                 "product_name": oi.product.name,
+                "hsn_code": oi.product.hsn_code,
                 "quantity": oi.quantity,
                 "unit_price": f"{unit_price:.2f}",
                 "line_total": f"{line_total:.2f}",
             }
         )
+
+    distinct_hsns = sorted({str(it.get("hsn_code") or "") for it in items_snapshot if it.get("hsn_code")})
+    if len(distinct_hsns) == 1:
+        summary_hsn = distinct_hsns[0]
+    elif len(distinct_hsns) > 1:
+        summary_hsn = "Multiple"
+    else:
+        summary_hsn = settings.quotation_hsn_code
 
     gst_rate = settings.quotation_gst_rate.quantize(RATE_QUANT, rounding=ROUND_HALF_UP)
     gst_amount = (subtotal * gst_rate / Decimal("100")).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
@@ -232,7 +241,7 @@ def _populate_and_render_quotation(
 
     quotation.feasibility_check_id = latest_check.id if latest_check else None
     quotation.supplier_recommendation_id = latest_rec.id if latest_rec else None
-    quotation.hsn_code = settings.quotation_hsn_code
+    quotation.hsn_code = summary_hsn
     quotation.items_json = items_snapshot
     quotation.subtotal = subtotal
     quotation.gst_rate = gst_rate
@@ -252,7 +261,7 @@ def _populate_and_render_quotation(
         customer_name=order.customer.name,
         customer_email=order.customer.email,
         delivery_city=order.delivery_city or order.customer.city,
-        hsn_code=settings.quotation_hsn_code,
+        hsn_code=summary_hsn,
         items=items_snapshot,
         subtotal=subtotal,
         gst_rate=gst_rate,

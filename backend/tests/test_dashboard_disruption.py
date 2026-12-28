@@ -33,7 +33,7 @@ from app.models import (
     SupplierMaterial,
 )
 from app.routers.dashboard import _serialize_payload
-from app.seed import seed_database
+from tests.fixtures import seed_test_fixtures
 from app.services import quotation_pdf as quotation_pdf_mod
 from app.services.dashboard import compute_order_risk, get_dashboard_data
 from app.services.disruption import (
@@ -98,7 +98,7 @@ class TestDashboardAndDisruption(unittest.TestCase):
         Base.metadata.create_all(bind=self.engine)
         self.Session = sessionmaker(bind=self.engine, autoflush=False, autocommit=False, future=True)
         self.db = self.Session()
-        seed_database(self.db)
+        seed_test_fixtures(self.db)
         self.settings = make_settings()
         self.today = get_today_ist("Asia/Kolkata")
         for o in self.db.scalars(select(Order)).all():
@@ -113,7 +113,7 @@ class TestDashboardAndDisruption(unittest.TestCase):
 
     def _prep_short_kl230_order(self, order_number: str, due_days: int = 12) -> tuple[Order, PurchaseOrder]:
         kl230 = self.db.scalars(
-            select(RawMaterial).where(RawMaterial.code == "RM-KL230")
+            select(RawMaterial).where(RawMaterial.code == "RM-COCO")
         ).one()
         inv_kl = self.db.scalars(
             select(Inventory).where(
@@ -124,14 +124,14 @@ class TestDashboardAndDisruption(unittest.TestCase):
         inv_kl.quantity_on_hand = Decimal("0.0000")
         inv_kl.quantity_reserved = Decimal("0.0000")
 
-        prod = self.db.scalars(select(Product).where(Product.sku == "BOX-DW-5P")).one()
+        prod = self.db.scalars(select(Product).where(Product.sku == "GL-HO-200")).one()
         fg = self.db.scalars(
             select(Inventory).where(Inventory.item_type == "product", Inventory.product_id == prod.id)
         ).one()
         fg.quantity_on_hand = Decimal("0.0000")
         fg.quantity_reserved = Decimal("0.0000")
 
-        for code in ("RM-KL150", "RM-FM120", "RM-ADH-ST", "RM-INK-WB", "RM-WIR-CP"):
+        for code in ("RM-ALOE", "RM-NEEM", "RM-FRAG", "RM-BTL", "RM-CTN", "RM-LBL"):
             rm = self.db.scalars(select(RawMaterial).where(RawMaterial.code == code)).one()
             r_inv = self.db.scalars(
                 select(Inventory).where(
@@ -171,7 +171,7 @@ class TestDashboardAndDisruption(unittest.TestCase):
 
     def test_risk_levels_low_medium_high(self) -> None:
         cust = self.db.scalars(select(Customer)).first()
-        prod = self.db.scalars(select(Product).where(Product.sku == "BOX-PZA-E")).one()
+        prod = self.db.scalars(select(Product).where(Product.sku == "GL-NS-100")).one()
 
         # Low risk: plenty of buffer, no shortage
         low_ord = Order(
@@ -221,7 +221,7 @@ class TestDashboardAndDisruption(unittest.TestCase):
     def test_keep_delayed_supplier_when_still_meets_quoted_date_even_if_alt_cheaper(self) -> None:
         order, po = self._prep_short_kl230_order("ORD-KEEP-MEETS", due_days=30)
         # Make an alternative supplier super cheap & fast
-        kl230 = self.db.scalars(select(RawMaterial).where(RawMaterial.code == "RM-KL230")).one()
+        kl230 = self.db.scalars(select(RawMaterial).where(RawMaterial.code == "RM-COCO")).one()
         alt_sm = self.db.scalars(
             select(SupplierMaterial).where(
                 SupplierMaterial.raw_material_id == kl230.id,
@@ -247,7 +247,7 @@ class TestDashboardAndDisruption(unittest.TestCase):
         self.db.commit()
 
         # Make another supplier clearly faster so it meets due_days=12 when original PO is delayed +10d
-        kl230 = self.db.scalars(select(RawMaterial).where(RawMaterial.code == "RM-KL230")).one()
+        kl230 = self.db.scalars(select(RawMaterial).where(RawMaterial.code == "RM-COCO")).one()
         alt_sm = self.db.scalars(
             select(SupplierMaterial).where(
                 SupplierMaterial.raw_material_id == kl230.id,
@@ -298,7 +298,7 @@ class TestDashboardAndDisruption(unittest.TestCase):
             .where(OrderSupplierRecommendation.order_id == order.id)
             .order_by(OrderSupplierRecommendation.id.desc())
         ).first()
-        self.assertEqual(latest_rec.overrides_json.get("RM-KL230"), alt_sm.supplier_id)
+        self.assertEqual(latest_rec.overrides_json.get("RM-COCO"), alt_sm.supplier_id)
 
         execute_order_fulfillment(self.db, order.id, settings=self.settings, reference_date=self.today)
         all_pos_after = self.db.scalars(select(PurchaseOrder).where(PurchaseOrder.order_id == order.id)).all()
@@ -317,7 +317,7 @@ class TestDashboardAndDisruption(unittest.TestCase):
             .where(OrderSupplierRecommendation.order_id == order.id)
             .order_by(OrderSupplierRecommendation.id.desc())
         ).first()
-        self.assertNotIn("RM-KL230", latest_rec_after.overrides_json or {})
+        self.assertNotIn("RM-COCO", latest_rec_after.overrides_json or {})
 
         # Double-click Reset -> 409 conflict
         with self.assertRaises(DisruptionConflictError):
@@ -326,7 +326,7 @@ class TestDashboardAndDisruption(unittest.TestCase):
     def test_delay_no_better_supplier_creates_delay_mail_and_reset_warns_after_send(self) -> None:
         order, po = self._prep_short_kl230_order("ORD-NO-ALT", due_days=8)
         # Make all alternative suppliers super slow so none beats delayed supplier
-        kl230 = self.db.scalars(select(RawMaterial).where(RawMaterial.code == "RM-KL230")).one()
+        kl230 = self.db.scalars(select(RawMaterial).where(RawMaterial.code == "RM-COCO")).one()
         for sm in self.db.scalars(
             select(SupplierMaterial).where(
                 SupplierMaterial.raw_material_id == kl230.id,

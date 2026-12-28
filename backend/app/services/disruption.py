@@ -389,7 +389,7 @@ def simulate_po_delay(
         )
     elif any_switched:
         switched_names = ", ".join(
-            f"{m['code']} → {m['chosen_supplier_name']}" for m in material_plans if m["action"] == "switch"
+            f"{m['name']} → {m['chosen_supplier_name']}" for m in material_plans if m["action"] == "switch"
         )
         cost_note = (
             f"+INR {cost_diff:.2f}" if cost_diff > 0 else f"-INR {abs(cost_diff):.2f}" if cost_diff < 0 else "same cost"
