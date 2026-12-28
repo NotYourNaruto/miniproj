@@ -488,6 +488,10 @@ def mark_email_seen(settings: Settings, imap_uid: str, imap_cls=imaplib.IMAP4_SS
         _close_imap_safely(client)
 
 
+def is_example_address(addr: str | None) -> bool:
+    return bool(addr and addr.strip().lower().endswith(".example"))
+
+
 def format_reply_subject(subject: str) -> str:
     clean = (subject or "Your Box Order").strip()
     if clean.lower().startswith("re:"):
@@ -502,6 +506,8 @@ def build_reply_message(
     body: str,
     in_reply_to: str | None = None,
     references: str | None = None,
+    attachments: list[tuple[str, bytes, str, str]] | None = None,
+    message_id_override: str | None = None,
 ) -> EmailMessage:
     reply = EmailMessage()
     reply["From"] = settings.smtp_user
@@ -510,11 +516,16 @@ def build_reply_message(
         reply["Reply-To"] = settings.order_address
     reply["Subject"] = format_reply_subject(subject)
     reply["Auto-Submitted"] = "auto-replied"
+    if message_id_override:
+        reply["Message-ID"] = message_id_override
     if in_reply_to:
         reply["In-Reply-To"] = in_reply_to
         refs = f"{references} {in_reply_to}".strip() if references else in_reply_to
         reply["References"] = refs
     reply.set_content(body)
+    if attachments:
+        for filename, content, maintype, subtype in attachments:
+            reply.add_attachment(content, maintype=maintype, subtype=subtype, filename=filename)
     return reply
 
 
@@ -525,7 +536,11 @@ def send_threaded_reply(
     body: str,
     in_reply_to: str | None = None,
     references: str | None = None,
+    attachments: list[tuple[str, bytes, str, str]] | None = None,
+    message_id_override: str | None = None,
 ) -> None:
+    if is_example_address(to_email):
+        raise RuntimeError(f"Blocked sending real email to reserved .example domain: {to_email}")
     if not settings.smtp_configured:
         raise RuntimeError("SMTP is not configured in .env.")
 
@@ -536,6 +551,8 @@ def send_threaded_reply(
         body=body,
         in_reply_to=in_reply_to,
         references=references,
+        attachments=attachments,
+        message_id_override=message_id_override,
     )
 
     context = ssl.create_default_context()

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
@@ -17,6 +19,7 @@ from app.config import Settings
 from app.database import Base
 from app.models import AppState, Customer, Order, OrderItem, OrderMessage, OrderStatus, Product
 from app.seed import seed_database
+from app.services import quotation_pdf as quotation_pdf_mod
 from app.services.email_client import (
     ParsedEmail,
     build_parsed_email_from_paste,
@@ -57,6 +60,9 @@ def make_settings(demo_mode: bool = False, smtp_configured: bool = True) -> Sett
 
 class IntakePipelineTests(unittest.TestCase):
     def setUp(self) -> None:
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self._pdf_patch = patch.object(quotation_pdf_mod, "QUOTATIONS_DIR", Path(self._tmpdir.name))
+        self._pdf_patch.start()
         self.engine = create_engine("sqlite:///:memory:", future=True)
 
         @event.listens_for(self.engine, "connect")
@@ -73,6 +79,8 @@ class IntakePipelineTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.engine.dispose()
+        self._pdf_patch.stop()
+        self._tmpdir.cleanup()
 
     def _fake_reply(self, _settings, to_email, subject, body, in_reply_to=None, references=None):
         self.sent_replies.append(
@@ -154,7 +162,7 @@ class IntakePipelineTests(unittest.TestCase):
             self.assertEqual(cust.company_type, "unverified guest")
 
             order = db.get(Order, msg.order_id)
-            self.assertEqual(order.status, OrderStatus.RECEIVED.value)
+            self.assertEqual(order.status, OrderStatus.AWAITING_APPROVAL.value)
             self.assertEqual(order.delivery_city, "Nashik")
             self.assertEqual(order.delivery_city_source, "extracted")
             # Catalog price of BOX-PZA-E is 18.40 * 500 = 9200.00
@@ -164,7 +172,10 @@ class IntakePipelineTests(unittest.TestCase):
             reply = self.sent_replies[0]
             self.assertIn("Order received", reply["body"])
             self.assertIn(order.order_number, reply["body"])
-            self.assertIn("9200.00", reply["body"])
+            # Task 5: first email reply MUST NOT promise a price, total, or confirmed delivery date
+            self.assertNotIn("9200.00", reply["body"])
+            self.assertNotIn("18.40", reply["body"])
+            self.assertIn("official quotation", reply["body"].lower())
 
     def test_auto_reply_and_own_address_blocked_even_in_demo_mode(self):
         settings = make_settings(demo_mode=True)
@@ -260,7 +271,7 @@ class IntakePipelineTests(unittest.TestCase):
                 settings, extractor_fn=lambda *_: payload, reply_fn=self._fake_reply,
             )
             o1 = db.get(Order, m1.order_id)
-            self.assertEqual(o1.status, OrderStatus.RECEIVED.value)
+            self.assertEqual(o1.status, OrderStatus.AWAITING_APPROVAL.value)
             self.assertEqual(o1.delivery_city, "Pune")
             self.assertEqual(o1.delivery_city_source, "assumed")
             self.assertIn("assumed", self.sent_replies[0]["body"])
@@ -325,7 +336,7 @@ class IntakePipelineTests(unittest.TestCase):
             self.assertEqual(m2.status, "processed_order")
             self.assertEqual(m2.order_id, m1.order_id)
             order = db.get(Order, m2.order_id)
-            self.assertEqual(order.status, OrderStatus.RECEIVED.value)
+            self.assertEqual(order.status, OrderStatus.AWAITING_APPROVAL.value)
             # BOX-MLR-E unit price = 24.75 * 400 = 9900.00
             self.assertEqual(order.total_amount, Decimal("9900.00"))
 

@@ -330,6 +330,11 @@ class Order(Base):
         cascade="all, delete-orphan",
         order_by="OrderSupplierRecommendation.id.desc()",
     )
+    quotations: Mapped[list[Quotation]] = relationship(
+        back_populates="order",
+        cascade="all, delete-orphan",
+        order_by="Quotation.id.desc()",
+    )
 
 
 class OrderItem(Base):
@@ -478,3 +483,60 @@ class OrderSupplierRecommendation(Base):
     computed_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
 
     order: Mapped[Order] = relationship(back_populates="supplier_recommendations")
+
+
+QUOTATION_STATUSES = (
+    "draft",
+    "sending",
+    "sent",
+    "send_failed",
+    "accepted",
+    "rejected",
+    "needs_human_review",
+)
+QUOTATION_STATUS_CHECK_SQL = "status IN (" + ", ".join(f"'{s}'" for s in QUOTATION_STATUSES) + ")"
+
+
+class Quotation(Base):
+    __tablename__ = "quotations"
+    __table_args__ = (
+        CheckConstraint(QUOTATION_STATUS_CHECK_SQL, name="ck_quotations_status"),
+        CheckConstraint("subtotal >= 0 AND gst_amount >= 0 AND total_amount >= 0", name="ck_quotations_amounts_non_negative"),
+        CheckConstraint("gst_rate >= 0 AND gst_rate <= 100", name="ck_quotations_gst_rate_range"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    quotation_number: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    feasibility_check_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("order_feasibility_checks.id", ondelete="SET NULL"), nullable=True
+    )
+    supplier_recommendation_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("order_supplier_recommendations.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft", index=True)
+    hsn_code: Mapped[str] = mapped_column(String(20), nullable=False, default="4819")
+    items_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    gst_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2, asdecimal=True), nullable=False)
+    gst_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    requested_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    quoted_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    delivery_date_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    valid_until: Mapped[date] = mapped_column(Date, nullable=False)
+    terms: Mapped[str] = mapped_column(Text, nullable=False)
+    pdf_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    sent_message_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    rejected_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    customer_responded_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    customer_reply_message_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    customer_response_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    send_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
+
+    order: Mapped[Order] = relationship(back_populates="quotations")

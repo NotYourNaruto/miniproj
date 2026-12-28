@@ -88,6 +88,37 @@ class SupplierOverrideRequest(BaseModel):
     overrides: dict[str, int] = Field(default_factory=dict)
 
 
+class QuotationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    quotation_number: str
+    order_id: int
+    feasibility_check_id: int | None
+    supplier_recommendation_id: int | None
+    status: str
+    hsn_code: str
+    items_json: list[dict[str, Any]]
+    subtotal: Decimal
+    gst_rate: Decimal
+    gst_amount: Decimal
+    total_amount: Decimal
+    requested_due_date: date | None
+    quoted_delivery_date: date | None
+    delivery_date_note: str | None
+    valid_until: date
+    terms: str
+    pdf_path: str | None
+    sent_message_id: str | None
+    approved_at: UTCDatetime | None
+    sent_at: UTCDatetime | None
+    rejected_at: UTCDatetime | None
+    customer_responded_at: UTCDatetime | None
+    customer_response_note: str | None
+    send_error: str | None
+    created_at: UTCDatetime
+
+
 class OrderRead(BaseModel):
     id: int
     order_number: str
@@ -105,6 +136,7 @@ class OrderRead(BaseModel):
     items: list[OrderItemRead]
     feasibility: FeasibilityCheckRead | None = None
     supplier_recommendation: SupplierRecommendationRead | None = None
+    quotation: QuotationRead | None = None
 
 
 class OrderMessageRead(BaseModel):

@@ -57,6 +57,17 @@ class Settings:
     supplier_weight_cost: Decimal = Decimal("0.50")
     supplier_weight_lead_time: Decimal = Decimal("0.30")
     supplier_weight_reliability: Decimal = Decimal("0.20")
+    quotation_gst_rate: Decimal = Decimal("5.00")
+    quotation_validity_days: int = 7
+    quotation_hsn_code: str = "4819"
+    company_name: str = "BoxCraft Corrugated Packaging Pvt. Ltd."
+    company_address: str = "MIDC Industrial Area, Pune, Maharashtra"
+    company_gstin: str = ""
+    quotation_terms: str = (
+        "Prices in INR exclusive of freight unless specified. "
+        "50% advance with confirmation, balance before dispatch. "
+        "Subject to raw material availability at confirmation."
+    )
 
     @property
     def imap_configured(self) -> bool:
@@ -115,4 +126,22 @@ def get_settings() -> Settings:
         supplier_weight_cost=_as_decimal(os.getenv("SUPPLIER_WEIGHT_COST"), "0.50"),
         supplier_weight_lead_time=_as_decimal(os.getenv("SUPPLIER_WEIGHT_LEAD_TIME"), "0.30"),
         supplier_weight_reliability=_as_decimal(os.getenv("SUPPLIER_WEIGHT_RELIABILITY"), "0.20"),
+        quotation_gst_rate=_as_decimal(os.getenv("QUOTATION_GST_RATE"), "5.00"),
+        quotation_validity_days=max(1, _as_int(os.getenv("QUOTATION_VALIDITY_DAYS"), 7)),
+        quotation_hsn_code=os.getenv("QUOTATION_HSN_CODE", "4819").strip() or "4819",
+        company_name=(
+            os.getenv("COMPANY_NAME", "BoxCraft Corrugated Packaging Pvt. Ltd.").strip()
+            or "BoxCraft Corrugated Packaging Pvt. Ltd."
+        ),
+        company_address=(
+            os.getenv("COMPANY_ADDRESS", "MIDC Industrial Area, Pune, Maharashtra").strip()
+            or "MIDC Industrial Area, Pune, Maharashtra"
+        ),
+        company_gstin=os.getenv("COMPANY_GSTIN", "").strip(),
+        quotation_terms=(
+            os.getenv("QUOTATION_TERMS", "").strip()
+            or "Prices in INR exclusive of freight unless specified. "
+            "50% advance with confirmation, balance before dispatch. "
+            "Subject to raw material availability at confirmation."
+        ),
     )

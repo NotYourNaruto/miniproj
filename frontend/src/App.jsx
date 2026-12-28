@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import PasteEmailForm from "./PasteEmailForm.jsx";
 import FeasibilityCard from "./FeasibilityCard.jsx";
+import QuotationCard from "./QuotationCard.jsx";
 import { formatIST } from "./utils/time.js";
 
 const SAMPLE_ORDER_BODY = "500 pizza box, 10 din mein, Nashik delivery";
@@ -168,6 +169,7 @@ export default function App() {
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [recheckingId, setRecheckingId] = useState(null);
   const [overridingId, setOverridingId] = useState(null);
+  const [qtnBusy, setQtnBusy] = useState({});
 
   function navigate(path) {
     window.history.pushState({}, "", path);
@@ -250,6 +252,48 @@ export default function App() {
       await fetchAll();
     } finally {
       setOverridingId(null);
+    }
+  }
+
+  async function handleGenerateDraft(orderId) {
+    setQtnBusy((prev) => ({ ...prev, [orderId]: "draft" }));
+    try {
+      const res = await fetch(`/api/orders/${orderId}/quotation/draft`, { method: "POST" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail || `Draft failed (${res.status})`);
+      }
+      await fetchAll();
+    } finally {
+      setQtnBusy((prev) => ({ ...prev, [orderId]: null }));
+    }
+  }
+
+  async function handleApproveQuotation(orderId, quotationId) {
+    setQtnBusy((prev) => ({ ...prev, [orderId]: "approve" }));
+    try {
+      const res = await fetch(`/api/quotations/${quotationId}/approve`, { method: "POST" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail || `Approve failed (${res.status})`);
+      }
+      await fetchAll();
+    } finally {
+      setQtnBusy((prev) => ({ ...prev, [orderId]: null }));
+    }
+  }
+
+  async function handleRejectQuotation(orderId, quotationId) {
+    setQtnBusy((prev) => ({ ...prev, [orderId]: "reject" }));
+    try {
+      const res = await fetch(`/api/quotations/${quotationId}/reject`, { method: "POST" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail || `Reject failed (${res.status})`);
+      }
+      await fetchAll();
+    } finally {
+      setQtnBusy((prev) => ({ ...prev, [orderId]: null }));
     }
   }
 
@@ -424,6 +468,14 @@ export default function App() {
                         {isOpen && (
                           <tr>
                             <td colSpan={9} style={{ background: "#f8fafc", padding: "0.85rem" }}>
+                              <QuotationCard
+                                order={ord}
+                                onGenerateDraft={handleGenerateDraft}
+                                onApprove={(qid) => handleApproveQuotation(ord.id, qid)}
+                                onReject={(qid) => handleRejectQuotation(ord.id, qid)}
+                                busyAction={qtnBusy[ord.id] || null}
+                              />
+                              <div style={{ height: "0.8rem" }} />
                               <FeasibilityCard
                                 order={ord}
                                 onRecheck={handleRecheck}

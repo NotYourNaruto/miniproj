@@ -13,6 +13,7 @@ from app.models import Customer, Order, OrderItem, OrderMessage, OrderStatus, Pr
 from app.services.email_client import (
     ParsedEmail,
     format_reply_subject,
+    is_example_address,
     sanitize_error,
     send_threaded_reply,
 )
@@ -230,28 +231,28 @@ def _build_confirmation_body(
     items: list[OrderItem],
     products_by_id: dict[int, Product],
 ) -> str:
+    """First acknowledgement reply: NEVER promises a price, total, or delivery date."""
     lines = [
-        "Order received! Thank you for your order.",
+        "Order received! Thank you for reaching out.",
         "",
         f"Order Number: {order.order_number}",
-        f"Status: {order.status}",
-        f"Delivery Date: {order.due_date.isoformat() if order.due_date else 'TBD'}",
     ]
     city_label = order.delivery_city or "TBD"
     if order.delivery_city_source == "assumed":
         city_label = f"{city_label} (assumed from your account)"
     lines.append(f"Delivery City: {city_label}")
+    if order.due_date:
+        lines.append(f"Requested Delivery Date: {order.due_date.isoformat()} (subject to confirmation)")
     lines.append("")
-    lines.append("Items:")
+    lines.append("Requested Items:")
     for item in items:
         product = products_by_id[item.product_id]
-        lines.append(
-            f"- {product.sku} | {product.name} | Qty: {item.quantity} | "
-            f"Unit Price: INR {item.unit_price:.2f} | Subtotal: INR {item.line_total:.2f}"
-        )
+        lines.append(f"- {product.sku} | {product.name} | Qty: {item.quantity}")
     lines.append("")
-    lines.append(f"Estimated Total (catalog prices): INR {order.total_amount:.2f}")
-    lines.append("We will follow up shortly with production confirmation.")
+    lines.append(
+        "Our team is checking stock and production availability and will send you an "
+        "official quotation with pricing and confirmed delivery date shortly."
+    )
     return "\n".join(lines)
 
 
@@ -293,6 +294,10 @@ def _attempt_reply(
     if not send_smtp:
         # Demo paste mode records reply text cleanly without hitting real SMTP.
         return True, "simulated"
+
+    if reply_fn is send_threaded_reply and is_example_address(msg.sender_email):
+        _append_flag(msg, "example_domain_not_sent")
+        return True, "simulated_example"
 
     if not settings.smtp_configured:
         _append_flag(msg, "smtp_not_configured")
@@ -468,6 +473,19 @@ def _finalize_or_clarify(
             order = db.get(Order, order.id)
             msg = db.get(OrderMessage, msg.id)
 
+        # Auto-draft quotation (awaiting_approval); never break intake or feasibility on failure
+        try:
+            from app.services.quotations import create_or_refresh_draft_quotation
+
+            create_or_refresh_draft_quotation(db, order.id, settings=settings)
+            order = db.get(Order, order.id)
+            msg = db.get(OrderMessage, msg.id)
+        except Exception as exc:
+            logger.warning("Automatic draft quotation failed for order %s: %s", order.order_number, exc)
+            db.rollback()
+            order = db.get(Order, order.id)
+            msg = db.get(OrderMessage, msg.id)
+
         reply_body = _build_confirmation_body(order, created_items, products_by_id)
         sent_ok, err = _attempt_reply(
             db,
@@ -604,6 +622,17 @@ def process_incoming_email(
         db.commit()
         db.refresh(msg)
         return msg, False
+
+    # 3b. Plain-Python quotation reply check (accept / reject / unclear / wrong sender / expired)
+    from app.services.quotations import (
+        find_quoted_order_quotation_for_reply,
+        handle_quotation_customer_reply,
+    )
+
+    quoted_qtn = find_quoted_order_quotation_for_reply(db, parsed)
+    if quoted_qtn is not None:
+        handled = handle_quotation_customer_reply(db, msg, parsed, quoted_qtn, settings)
+        return handled, False
 
     # 4. Customer lookup (DEMO_MODE creates "unverified guest"; otherwise flag human review)
     customer = db.scalars(

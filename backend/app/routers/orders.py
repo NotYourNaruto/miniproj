@@ -11,12 +11,14 @@ from app.models import (
     OrderItem,
     OrderStatus,
     OrderSupplierRecommendation,
+    Quotation,
 )
 from app.schemas import (
     CustomerSummary,
     FeasibilityCheckRead,
     OrderItemRead,
     OrderRead,
+    QuotationRead,
     SupplierOverrideRequest,
     SupplierRecommendationRead,
 )
@@ -35,6 +37,7 @@ def _to_order_read(
         latest_check = order.feasibility_checks[0]
     if latest_rec is None and order.supplier_recommendations:
         latest_rec = order.supplier_recommendations[0]
+    latest_qtn: Quotation | None = order.quotations[0] if order.quotations else None
     return OrderRead(
         id=order.id,
         order_number=order.order_number,
@@ -65,6 +68,7 @@ def _to_order_read(
         supplier_recommendation=(
             SupplierRecommendationRead.model_validate(latest_rec) if latest_rec else None
         ),
+        quotation=QuotationRead.model_validate(latest_qtn) if latest_qtn else None,
     )
 
 
@@ -83,6 +87,7 @@ def list_orders(
             selectinload(Order.items).joinedload(OrderItem.product),
             selectinload(Order.feasibility_checks),
             selectinload(Order.supplier_recommendations),
+            selectinload(Order.quotations),
         )
         .order_by(Order.order_date.desc(), Order.id.desc())
         .offset(offset)
@@ -107,6 +112,7 @@ def get_order(order_id: int, db: Session = Depends(get_db)) -> OrderRead:
             selectinload(Order.items).joinedload(OrderItem.product),
             selectinload(Order.feasibility_checks),
             selectinload(Order.supplier_recommendations),
+            selectinload(Order.quotations),
         )
         .where(Order.id == order_id)
     ).unique().one_or_none()

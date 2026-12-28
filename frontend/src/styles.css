@@ -652,3 +652,42 @@ th {
   background: #fef2f2;
   opacity: 0.88;
 }
+
+/* Quotation card */
+.quotation-card {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 0.9rem 1rem;
+}
+
+.badge.qtn-draft {
+  background: var(--slate-soft);
+  color: #334155;
+}
+
+.badge.qtn-sending {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.badge.qtn-sent {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.badge.qtn-accepted {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.badge.qtn-rejected,
+.badge.qtn-send_failed {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.badge.qtn-needs_human_review {
+  background: var(--accent-soft);
+  color: var(--accent);
+}

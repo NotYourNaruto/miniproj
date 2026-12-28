@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -29,6 +30,7 @@ from app.models import (
     RawMaterial,
 )
 from app.seed import seed_database
+from app.services import quotation_pdf as quotation_pdf_mod
 from app.services.email_client import build_parsed_email_from_paste
 from app.services.extractor import ExtractedOrderItem, ExtractedOrderPayload
 from app.services.feasibility import get_today_ist, run_feasibility_check
@@ -63,6 +65,9 @@ def make_settings() -> Settings:
 
 class FeasibilityTests(unittest.TestCase):
     def setUp(self) -> None:
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self._pdf_patch = patch.object(quotation_pdf_mod, "QUOTATIONS_DIR", Path(self._tmpdir.name))
+        self._pdf_patch.start()
         self.engine = create_engine("sqlite:///:memory:", future=True)
 
         @event.listens_for(self.engine, "connect")
@@ -78,6 +83,8 @@ class FeasibilityTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.engine.dispose()
+        self._pdf_patch.stop()
+        self._tmpdir.cleanup()
 
     def _create_order(
         self,
@@ -331,7 +338,8 @@ class FeasibilityTests(unittest.TestCase):
             self.assertEqual(msg.status, "processed_order")
             self.assertIsNotNone(msg.order_id)
             order = db.get(Order, msg.order_id)
-            self.assertEqual(order.status, OrderStatus.RECEIVED.value)
+            # Task 5: auto-draft quotation moves finalized order to awaiting_approval
+            self.assertEqual(order.status, OrderStatus.AWAITING_APPROVAL.value)
             self.assertEqual(len(replies), 1)
 
 

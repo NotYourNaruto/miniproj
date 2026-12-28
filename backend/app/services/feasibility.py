@@ -560,4 +560,14 @@ def run_feasibility_check(
             db.rollback()
             db.refresh(check)
 
+    # Keep any existing draft/send_failed quotation in sync (never send a stale PDF)
+    try:
+        from app.services.quotations import regenerate_draft_quotation_if_exists
+
+        regenerate_draft_quotation_if_exists(db, order.id, reference_date=today)
+    except Exception as exc:
+        logger.warning("Draft quotation regeneration failed for order %s: %s", order.order_number, exc)
+        db.rollback()
+        db.refresh(check)
+
     return check

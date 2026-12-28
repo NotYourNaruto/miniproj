@@ -480,4 +480,14 @@ def run_supplier_selection(
     db.add(rec)
     db.commit()
     db.refresh(rec)
+
+    # Keep any existing draft/send_failed quotation in sync when supplier choice changes
+    try:
+        from app.services.quotations import regenerate_draft_quotation_if_exists
+
+        regenerate_draft_quotation_if_exists(db, order.id, settings=cfg, reference_date=today)
+    except Exception:
+        db.rollback()
+        db.refresh(rec)
+
     return rec

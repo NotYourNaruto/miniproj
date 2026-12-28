@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from datetime import date, timedelta
 from decimal import Decimal
@@ -29,6 +30,7 @@ from app.models import (
     SupplierMaterial,
 )
 from app.seed import seed_database
+from app.services import quotation_pdf as quotation_pdf_mod
 from app.services.feasibility import get_today_ist, run_feasibility_check
 from app.services.supplier_selection import run_supplier_selection
 
@@ -64,6 +66,9 @@ def make_settings(wc="0.50", wl="0.30", wr="0.20") -> Settings:
 
 class SupplierSelectionTests(unittest.TestCase):
     def setUp(self) -> None:
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self._pdf_patch = patch.object(quotation_pdf_mod, "QUOTATIONS_DIR", Path(self._tmpdir.name))
+        self._pdf_patch.start()
         self.engine = create_engine("sqlite:///:memory:", future=True)
 
         @event.listens_for(self.engine, "connect")
@@ -79,6 +84,8 @@ class SupplierSelectionTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.engine.dispose()
+        self._pdf_patch.stop()
+        self._tmpdir.cleanup()
 
     def test_cheapest_supplier_rejected_on_5000_box_order_and_multiple_shortages_sync(self):
         today = get_today_ist()
