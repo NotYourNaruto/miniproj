@@ -13,7 +13,7 @@ from app.services.fulfillment import (
     dispatch_order_and_create_tax_invoice,
     execute_order_fulfillment,
     get_order_fulfillment_summary,
-    mark_po_material_received,
+    receive_po_and_recheck,
     render_invoice_pdf_bytes,
     render_po_pdf_bytes,
 )
@@ -116,12 +116,17 @@ def approve_po(po_id: int, db: Session = Depends(get_db)):
 @router.post("/api/purchase-orders/{po_id}/receive")
 def receive_po_material(po_id: int, db: Session = Depends(get_db)):
     try:
-        po = mark_po_material_received(db, po_id)
+        po, post = receive_po_and_recheck(db, po_id)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except FulfillmentConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return _serialize_dates(get_order_fulfillment_summary(db, po.order_id))
+    summary = get_order_fulfillment_summary(db, po.order_id)
+    summary["reserved_allocations"] = post["reserved_allocations"]
+    summary["rechecked_orders"] = post["rechecked_orders"]
+    summary["updated_pos"] = post["updated_pos"]
+    summary["warnings"] = post["warnings"]
+    return _serialize_dates(summary)
 
 
 @router.get("/api/invoices/{invoice_id}/pdf")

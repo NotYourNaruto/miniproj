@@ -4,6 +4,7 @@ import PasteEmailForm from "./PasteEmailForm.jsx";
 import FeasibilityCard from "./FeasibilityCard.jsx";
 import QuotationCard from "./QuotationCard.jsx";
 import FulfillmentPanel from "./FulfillmentPanel.jsx";
+import InventoryPage from "./InventoryPage.jsx";
 import { formatIST } from "./utils/time.js";
 
 const SAMPLE_ORDER_BODY = "500 pizza box, 10 din mein, Nashik delivery";
@@ -444,6 +445,9 @@ export default function App() {
           <a href="/orders" className={route === "/orders" ? "active" : ""} onClick={(e) => { e.preventDefault(); navigate("/orders"); }}>
             Orders ({orders.length})
           </a>
+          <a href="/inventory" className={route === "/inventory" ? "active" : ""} onClick={(e) => { e.preventDefault(); navigate("/inventory"); }}>
+            Inventory
+          </a>
         </nav>
         <div className="status-pills">
           {statusInfo?.demo_mode && <span className="pill warn">DEMO_MODE: ON (Guests)</span>}
@@ -663,6 +667,8 @@ export default function App() {
               </>
             );
           })()
+        ) : route === "/inventory" ? (
+          <InventoryPage onInventoryChanged={fetchAll} />
         ) : (
           <>
             <div className="page-header">

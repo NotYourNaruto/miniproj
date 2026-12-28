@@ -5,6 +5,7 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
 
   async function load() {
@@ -23,6 +24,7 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
   async function callAction(label, url, method = "POST") {
     setBusy(label);
     setError(null);
+    setNotice(null);
     try {
       const res = await fetch(url, { method });
       const body = await res.json().catch(() => ({}));
@@ -30,6 +32,13 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
         throw new Error(body.detail || `Action failed (${res.status})`);
       }
       setData(body.fulfillment || body);
+      if (body.warnings?.length || body.reserved_allocations?.length || body.updated_pos?.length) {
+        setNotice({
+          warnings: body.warnings || [],
+          reservedAllocations: body.reserved_allocations || [],
+          updatedPos: body.updated_pos || [],
+        });
+      }
       if (onOrderChanged) await onOrderChanged();
     } catch (err) {
       setError(err.message);
@@ -88,6 +97,28 @@ export default function FulfillmentPanel({ order, onOrderChanged }) {
       </div>
 
       {error && <div className="error-box" style={{ marginBottom: "0.6rem" }}>{error}</div>}
+
+      {notice && (
+        <div className="suggestion-box">
+          {notice.reservedAllocations.length > 0 && (
+            <div>
+              <strong>Reserved:</strong>{" "}
+              {notice.reservedAllocations
+                .map((a) => `${a.order_number} (+${a.reserved_added} ${a.code})`)
+                .join(", ")}
+            </div>
+          )}
+          {notice.updatedPos.length > 0 && (
+            <div>
+              <strong>Draft POs updated:</strong>{" "}
+              {notice.updatedPos.map((p) => `${p.po_number} (${p.action})`).join(", ")}
+            </div>
+          )}
+          {notice.warnings.map((w, idx) => (
+            <div key={idx}><strong>Warning:</strong> {w}</div>
+          ))}
+        </div>
+      )}
 
       {data?.production_request?.delivery_warning && (
         <div className="suggestion-box">

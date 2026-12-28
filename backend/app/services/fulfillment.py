@@ -439,7 +439,21 @@ def execute_order_fulfillment(
 
 
 def mark_po_material_received(db: Session, po_id: int) -> PurchaseOrder:
-    """Add PO purchased quantities to raw material on_hand inventory."""
+    """Add PO purchased quantities to raw material on_hand inventory and log movements."""
+    po, _post = receive_po_and_recheck(db, po_id)
+    return po
+
+
+def receive_po_and_recheck(
+    db: Session,
+    po_id: int,
+    settings: Settings | None = None,
+    reference_date: date | None = None,
+) -> tuple[PurchaseOrder, dict[str, Any]]:
+    """Add PO purchased quantities to raw material stock, log stock_movements, and
+    allocate/re-check short orders (prioritizing this PO's order first)."""
+    from app.services.inventory import allocate_and_recheck_after_stock_added, record_stock_movement
+
     po = db.scalars(
         select(PurchaseOrder)
         .options(joinedload(PurchaseOrder.supplier))
@@ -450,8 +464,11 @@ def mark_po_material_received(db: Session, po_id: int) -> PurchaseOrder:
     if po.status in {"received", "cancelled"}:
         raise FulfillmentConflictError(f"PO {po.po_number} is already '{po.status}'.")
 
+    added_rm_ids: set[int] = set()
+    now_utc = datetime.now(timezone.utc)
     for it in po.items_json:
         rm_id = int(it["raw_material_id"])
+        added_rm_ids.add(rm_id)
         qty = Decimal(str(it["purchase_qty"])).quantize(QTY_QUANT, rounding=ROUND_HALF_UP)
         inv = db.scalars(
             select(Inventory).where(
@@ -460,23 +477,61 @@ def mark_po_material_received(db: Session, po_id: int) -> PurchaseOrder:
             )
         ).first()
         if inv is None:
+            before = Decimal("0.0000")
+            after = qty
             inv = Inventory(
                 item_type="raw_material",
                 raw_material_id=rm_id,
-                quantity_on_hand=qty,
+                quantity_on_hand=after,
                 quantity_reserved=Decimal("0"),
                 reorder_level=Decimal("0"),
                 warehouse_location="RM-RECEIVING",
             )
             db.add(inv)
+            db.flush()
         else:
-            inv.quantity_on_hand = (inv.quantity_on_hand + qty).quantize(QTY_QUANT)
+            before = inv.quantity_on_hand.quantize(QTY_QUANT, rounding=ROUND_HALF_UP)
+            after = (before + qty).quantize(QTY_QUANT, rounding=ROUND_HALF_UP)
+            inv.quantity_on_hand = after
+
+        record_stock_movement(
+            db,
+            inventory=inv,
+            movement_type="po_received",
+            quantity_before=before,
+            quantity_after=after,
+            reason=f"Material received from {po.supplier.name} ({po.po_number})",
+            order_id=po.order_id,
+            po_id=po.id,
+            reference=po.po_number,
+            created_at=now_utc,
+        )
 
     po.status = "received"
-    po.received_at = datetime.now(timezone.utc)
+    po.received_at = now_utc
     db.commit()
     db.refresh(po)
-    return po
+
+    try:
+        post = allocate_and_recheck_after_stock_added(
+            db,
+            added_raw_material_ids=added_rm_ids,
+            priority_order_id=po.order_id,
+            settings=settings,
+            reference_date=reference_date,
+        )
+    except Exception as exc:
+        logger.warning("Post-PO-receipt allocation/recheck failed for %s: %s", po.po_number, exc)
+        db.rollback()
+        post = {
+            "reserved_allocations": [],
+            "rechecked_orders": [],
+            "updated_pos": [],
+            "warnings": [f"Post-receipt re-check failed: {exc}"],
+        }
+
+    db.refresh(po)
+    return po, post
 
 
 def dispatch_order_and_create_tax_invoice(
@@ -587,12 +642,40 @@ def dispatch_order_and_create_tax_invoice(
         res.status = "consumed"
         res.consumed_at = now_utc
 
+    from app.services.inventory import record_stock_movement
+
     for inv_id, qty in fg_to_deduct.items():
         inv = all_invs[inv_id]
-        inv.quantity_on_hand = max(Decimal("0"), inv.quantity_on_hand - qty).quantize(QTY_QUANT)
+        before = inv.quantity_on_hand.quantize(QTY_QUANT, rounding=ROUND_HALF_UP)
+        after = max(Decimal("0"), before - qty).quantize(QTY_QUANT, rounding=ROUND_HALF_UP)
+        inv.quantity_on_hand = after
+        record_stock_movement(
+            db,
+            inventory=inv,
+            movement_type="dispatch",
+            quantity_before=before,
+            quantity_after=after,
+            reason=f"Dispatched order {order.order_number}",
+            order_id=order.id,
+            reference=order.order_number,
+            created_at=now_utc,
+        )
     for inv_id, qty in rm_to_deduct.items():
         inv = all_invs[inv_id]
-        inv.quantity_on_hand = max(Decimal("0"), inv.quantity_on_hand - qty).quantize(QTY_QUANT)
+        before = inv.quantity_on_hand.quantize(QTY_QUANT, rounding=ROUND_HALF_UP)
+        after = max(Decimal("0"), before - qty).quantize(QTY_QUANT, rounding=ROUND_HALF_UP)
+        inv.quantity_on_hand = after
+        record_stock_movement(
+            db,
+            inventory=inv,
+            movement_type="dispatch",
+            quantity_before=before,
+            quantity_after=after,
+            reason=f"Consumed for dispatched order {order.order_number}",
+            order_id=order.id,
+            reference=order.order_number,
+            created_at=now_utc,
+        )
 
     order.status = OrderStatus.SHIPPED.value
     if order.production_request is not None:

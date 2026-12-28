@@ -722,3 +722,53 @@ class Invoice(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
 
     order: Mapped[Order] = relationship(back_populates="invoices")
+
+
+STOCK_MOVEMENT_TYPES = ("manual_add", "manual_adjust", "po_received", "dispatch")
+STOCK_MOVEMENT_TYPE_CHECK_SQL = (
+    "movement_type IN (" + ", ".join(f"'{t}'" for t in STOCK_MOVEMENT_TYPES) + ")"
+)
+
+
+class StockMovement(Base):
+    __tablename__ = "stock_movements"
+    __table_args__ = (
+        CheckConstraint(STOCK_MOVEMENT_TYPE_CHECK_SQL, name="ck_stock_movement_type"),
+        CheckConstraint(
+            "(item_type = 'raw_material' AND raw_material_id IS NOT NULL AND product_id IS NULL) OR "
+            "(item_type = 'product' AND product_id IS NOT NULL AND raw_material_id IS NULL)",
+            name="ck_stock_movement_single_item_ref",
+        ),
+        CheckConstraint("quantity_before >= 0 AND quantity_after >= 0", name="ck_stock_movement_balances_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    inventory_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("inventory.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    item_type: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    raw_material_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("raw_materials.id", ondelete="SET NULL"), nullable=True
+    )
+    product_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True
+    )
+    movement_type: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    quantity_change: Mapped[Decimal] = mapped_column(Numeric(12, 4, asdecimal=True), nullable=False)
+    quantity_before: Mapped[Decimal] = mapped_column(Numeric(12, 4, asdecimal=True), nullable=False)
+    quantity_after: Mapped[Decimal] = mapped_column(Numeric(12, 4, asdecimal=True), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    order_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("orders.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    po_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("purchase_orders.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False, index=True)
+
+    inventory: Mapped[Inventory] = relationship()
+    raw_material: Mapped[RawMaterial | None] = relationship()
+    product: Mapped[Product | None] = relationship()
+    order: Mapped[Order | None] = relationship()
+    purchase_order: Mapped[PurchaseOrder | None] = relationship()
