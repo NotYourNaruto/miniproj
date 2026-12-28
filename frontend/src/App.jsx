@@ -3,10 +3,134 @@ import { QRCodeSVG } from "qrcode.react";
 import PasteEmailForm from "./PasteEmailForm.jsx";
 import FeasibilityCard from "./FeasibilityCard.jsx";
 import QuotationCard from "./QuotationCard.jsx";
+import FulfillmentPanel from "./FulfillmentPanel.jsx";
 import { formatIST } from "./utils/time.js";
 
 const SAMPLE_ORDER_BODY = "500 pizza box, 10 din mein, Nashik delivery";
 const SAMPLE_ORDER_SUBJECT = "Order: 500 Pizza Boxes";
+
+const ORDER_STATUS_TABS = [
+  { value: "all", label: "All" },
+  { value: "received", label: "Received" },
+  { value: "needs_clarification", label: "Needs Clarification" },
+  { value: "awaiting_approval", label: "Awaiting Approval" },
+  { value: "quoted", label: "Quoted" },
+  { value: "accepted", label: "Accepted" },
+  { value: "in_production", label: "In Production" },
+  { value: "shipped", label: "Shipped" },
+  { value: "delivered", label: "Delivered" },
+  { value: "rejected", label: "Rejected" },
+  { value: "cancelled", label: "Cancelled" },
+];
+
+const HISTORY_ELIGIBLE_STATUSES = new Set([
+  "awaiting_approval",
+  "quoted",
+  "accepted",
+  "in_production",
+  "shipped",
+  "delivered",
+]);
+
+function hasFulfillmentData(fulfillment) {
+  if (!fulfillment) return false;
+  return (
+    (fulfillment.machine_bookings_count || 0) > 0 ||
+    (fulfillment.reservations?.length || 0) > 0 ||
+    Boolean(fulfillment.production_request) ||
+    (fulfillment.purchase_orders?.length || 0) > 0 ||
+    (fulfillment.invoices?.length || 0) > 0
+  );
+}
+
+function OrderDetailsPanel({
+  order,
+  onGenerateDraft,
+  onApproveQuotation,
+  onRejectQuotation,
+  busyAction,
+  onOrderChanged,
+  onRecheck,
+  rechecking,
+  onOverrideSuppliers,
+  overriding,
+}) {
+  const needsFulfillmentProbe = !order.quotation && !order.feasibility;
+  const [fulfillmentCheck, setFulfillmentCheck] = useState({
+    loading: needsFulfillmentProbe,
+    data: null,
+    failed: false,
+  });
+
+  useEffect(() => {
+    if (!needsFulfillmentProbe) {
+      setFulfillmentCheck({ loading: false, data: null, failed: false });
+      return;
+    }
+    let cancelled = false;
+    setFulfillmentCheck({ loading: true, data: null, failed: false });
+    fetch(`/api/orders/${order.id}/fulfillment`)
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("failed"))))
+      .then((data) => {
+        if (!cancelled) {
+          setFulfillmentCheck({ loading: false, data, failed: false });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFulfillmentCheck({ loading: false, data: null, failed: true });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [order.id, order.status, needsFulfillmentProbe]);
+
+  if (needsFulfillmentProbe && fulfillmentCheck.loading) {
+    return <div className="sample-history-note muted small">Loading order details…</div>;
+  }
+
+  const isSampleHistoryOrder =
+    needsFulfillmentProbe &&
+    !fulfillmentCheck.failed &&
+    !hasFulfillmentData(fulfillmentCheck.data) &&
+    HISTORY_ELIGIBLE_STATUSES.has(order.status);
+
+  if (isSampleHistoryOrder) {
+    return (
+      <div className="sample-history-note">
+        <strong>Sample history order</strong>
+        <div className="small muted" style={{ marginTop: "0.2rem" }}>
+          {order.notes
+            ? `${order.notes} No quotation, feasibility, or fulfillment records are attached.`
+            : "Seeded historical record with no quotation, feasibility, or fulfillment data."}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <QuotationCard
+        order={order}
+        onGenerateDraft={onGenerateDraft}
+        onApprove={(qid) => onApproveQuotation(order.id, qid)}
+        onReject={(qid) => onRejectQuotation(order.id, qid)}
+        busyAction={busyAction}
+      />
+      <div style={{ height: "0.8rem" }} />
+      <FulfillmentPanel order={order} onOrderChanged={onOrderChanged} />
+      <div style={{ height: "0.8rem" }} />
+      <FeasibilityCard
+        order={order}
+        onRecheck={onRecheck}
+        rechecking={rechecking}
+        onOverrideSuppliers={onOverrideSuppliers}
+        overriding={overriding}
+      />
+    </>
+  );
+}
 
 function StageTracker({ stage, status }) {
   const isFinalOrder = stage === "order_created" || status === "processed_order";
@@ -163,6 +287,7 @@ export default function App() {
   const [orders, setOrders] = useState([]);
   const [statusInfo, setStatusInfo] = useState(null);
   const [statusFilter, setStatusFilter] = useState("");
+  const [orderStatusFilter, setOrderStatusFilter] = useState("all");
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [retryingId, setRetryingId] = useState(null);
   const [pollingNow, setPollingNow] = useState(false);
@@ -390,109 +515,154 @@ export default function App() {
             </div>
           </>
         ) : route === "/orders" ? (
-          <>
-            <div className="page-header">
-              <div>
-                <h1>Orders</h1>
-                <p className="subtitle">Totals and unit prices are computed strictly from the catalog database.</p>
-              </div>
-              <button className="btn" onClick={fetchAll}>Refresh</button>
-            </div>
-            <div className="card" style={{ overflowX: "auto" }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Order #</th>
-                    <th>Customer</th>
-                    <th>Status</th>
-                    <th>Feasibility</th>
-                    <th>Due Date</th>
-                    <th>Delivery City</th>
-                    <th>Items</th>
-                    <th>Total (INR)</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {orders.map((ord) => {
-                    const isOpen = selectedOrderId === ord.id;
+          (() => {
+            const sortedOrders = [...orders].sort((a, b) => {
+              const tA = a.created_at ? new Date(a.created_at).getTime() : 0;
+              const tB = b.created_at ? new Date(b.created_at).getTime() : 0;
+              if (tB !== tA) return tB - tA;
+              return b.id - a.id;
+            });
+            const statusCounts = sortedOrders.reduce((acc, ord) => {
+              acc[ord.status] = (acc[ord.status] || 0) + 1;
+              return acc;
+            }, {});
+            const filteredOrders =
+              orderStatusFilter === "all"
+                ? sortedOrders
+                : sortedOrders.filter((ord) => ord.status === orderStatusFilter);
+
+            return (
+              <>
+                <div className="page-header">
+                  <div>
+                    <h1>Orders</h1>
+                    <p className="subtitle">Totals and unit prices are computed strictly from the catalog database.</p>
+                  </div>
+                  <button className="btn" onClick={fetchAll}>Refresh</button>
+                </div>
+
+                <div className="status-tabs" role="tablist" aria-label="Filter orders by status">
+                  {ORDER_STATUS_TABS.map((tab) => {
+                    const count =
+                      tab.value === "all" ? sortedOrders.length : statusCounts[tab.value] || 0;
+                    const active = orderStatusFilter === tab.value;
                     return (
-                      <React.Fragment key={ord.id}>
-                        <tr
-                          style={{ cursor: "pointer", background: isOpen ? "#f8fafc" : undefined }}
-                          onClick={() => setSelectedOrderId(isOpen ? null : ord.id)}
-                        >
-                          <td><strong>{ord.order_number}</strong></td>
-                          <td>
-                            {ord.customer.name}{" "}
-                            {ord.customer.is_guest && <span className="badge guest">Guest</span>}
-                            <div className="small muted">{ord.customer.email}</div>
-                          </td>
-                          <td><span className={`badge ${ord.status}`}>{ord.status.replaceAll("_", " ")}</span></td>
-                          <td>
-                            {ord.feasibility ? (
-                              <span className={`badge feas-${ord.feasibility.result}`}>{ord.feasibility.result}</span>
-                            ) : (
-                              <span className="muted small">—</span>
-                            )}
-                          </td>
-                          <td>{ord.due_date || <span className="muted">Pending</span>}</td>
-                          <td>
-                            {ord.delivery_city || <span className="muted">Pending</span>}{" "}
-                            {ord.delivery_city_source === "assumed" && <span className="badge assumed">assumed</span>}
-                          </td>
-                          <td>
-                            {ord.items.length === 0 ? (
-                              <span className="muted small">Draft (awaiting details)</span>
-                            ) : (
-                              ord.items.map((it) => (
-                                <div key={it.id} className="small">
-                                  {it.product_sku} × {it.quantity}
-                                </div>
-                              ))
-                            )}
-                          </td>
-                          <td><strong>{ord.total_amount}</strong></td>
-                          <td>
-                            <button
-                              className="btn"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedOrderId(isOpen ? null : ord.id);
-                              }}
-                            >
-                              {isOpen ? "Hide" : "Details"}
-                            </button>
-                          </td>
-                        </tr>
-                        {isOpen && (
-                          <tr>
-                            <td colSpan={9} style={{ background: "#f8fafc", padding: "0.85rem" }}>
-                              <QuotationCard
-                                order={ord}
-                                onGenerateDraft={handleGenerateDraft}
-                                onApprove={(qid) => handleApproveQuotation(ord.id, qid)}
-                                onReject={(qid) => handleRejectQuotation(ord.id, qid)}
-                                busyAction={qtnBusy[ord.id] || null}
-                              />
-                              <div style={{ height: "0.8rem" }} />
-                              <FeasibilityCard
-                                order={ord}
-                                onRecheck={handleRecheck}
-                                rechecking={recheckingId === ord.id}
-                                onOverrideSuppliers={handleOverrideSuppliers}
-                                overriding={overridingId === ord.id}
-                              />
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
+                      <button
+                        key={tab.value}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={`status-tab ${active ? "active" : ""}`}
+                        onClick={() => setOrderStatusFilter(tab.value)}
+                      >
+                        {tab.label} <span className="tab-count">{count}</span>
+                      </button>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-          </>
+                </div>
+
+                <div className="card" style={{ overflowX: "auto" }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Order #</th>
+                        <th>Customer</th>
+                        <th>Status</th>
+                        <th>Feasibility</th>
+                        <th>Due Date</th>
+                        <th>Delivery City</th>
+                        <th>Items</th>
+                        <th>Total (INR)</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredOrders.length === 0 ? (
+                        <tr>
+                          <td colSpan={9} className="empty-state">
+                            No orders match this status.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredOrders.map((ord) => {
+                          const isOpen = selectedOrderId === ord.id;
+                          return (
+                            <React.Fragment key={ord.id}>
+                              <tr
+                                style={{ cursor: "pointer", background: isOpen ? "#f8fafc" : undefined }}
+                                onClick={() => setSelectedOrderId(isOpen ? null : ord.id)}
+                              >
+                                <td><strong>{ord.order_number}</strong></td>
+                                <td>
+                                  {ord.customer.name}{" "}
+                                  {ord.customer.is_guest && <span className="badge guest">Guest</span>}
+                                  <div className="small muted">{ord.customer.email}</div>
+                                </td>
+                                <td><span className={`badge ${ord.status}`}>{ord.status.replaceAll("_", " ")}</span></td>
+                                <td>
+                                  {ord.feasibility ? (
+                                    <span className={`badge feas-${ord.feasibility.result}`}>{ord.feasibility.result}</span>
+                                  ) : (
+                                    <span className="muted small">—</span>
+                                  )}
+                                </td>
+                                <td>{ord.due_date || <span className="muted">Pending</span>}</td>
+                                <td>
+                                  {ord.delivery_city || <span className="muted">Pending</span>}{" "}
+                                  {ord.delivery_city_source === "assumed" && <span className="badge assumed">assumed</span>}
+                                </td>
+                                <td>
+                                  {ord.items.length === 0 ? (
+                                    <span className="muted small">Draft (awaiting details)</span>
+                                  ) : (
+                                    ord.items.map((it) => (
+                                      <div key={it.id} className="small">
+                                        {it.product_sku} × {it.quantity}
+                                      </div>
+                                    ))
+                                  )}
+                                </td>
+                                <td><strong>{ord.total_amount}</strong></td>
+                                <td>
+                                  <button
+                                    className="btn"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedOrderId(isOpen ? null : ord.id);
+                                    }}
+                                  >
+                                    {isOpen ? "Hide" : "Details"}
+                                  </button>
+                                </td>
+                              </tr>
+                              {isOpen && (
+                                <tr>
+                                  <td colSpan={9} style={{ background: "#f8fafc", padding: "0.85rem" }}>
+                                    <OrderDetailsPanel
+                                      order={ord}
+                                      onGenerateDraft={handleGenerateDraft}
+                                      onApproveQuotation={handleApproveQuotation}
+                                      onRejectQuotation={handleRejectQuotation}
+                                      busyAction={qtnBusy[ord.id] || null}
+                                      onOrderChanged={fetchAll}
+                                      onRecheck={handleRecheck}
+                                      rechecking={recheckingId === ord.id}
+                                      onOverrideSuppliers={handleOverrideSuppliers}
+                                      overriding={overridingId === ord.id}
+                                    />
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            );
+          })()
         ) : (
           <>
             <div className="page-header">

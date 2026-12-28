@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.database import Base, engine
+from app.routers.fulfillment import router as fulfillment_router
 from app.routers.inbox import router as inbox_router
 from app.routers.orders import router as orders_router
 from app.routers.quotations import router as quotations_router
@@ -42,3 +43,4 @@ app.add_middleware(
 app.include_router(orders_router)
 app.include_router(inbox_router)
 app.include_router(quotations_router)
+app.include_router(fulfillment_router)

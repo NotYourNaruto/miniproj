@@ -188,6 +188,7 @@ def run_supplier_selection(
                 delivery_city=delivery_city,
                 due_date=due_date,
                 today=today,
+                exclude_order_id=order.id,
             )
             proj_delivery: date | None = sim["expected_delivery_date"]
             proj_completion: date | None = sim["earliest_completion_date"]
@@ -386,6 +387,7 @@ def run_supplier_selection(
             delivery_city=delivery_city,
             due_date=due_date,
             today=today,
+            exclude_order_id=order.id,
         )
         new_completion_date: date | None = combined_sim["earliest_completion_date"]
         new_delivery_date: date | None = combined_sim["expected_delivery_date"]
@@ -406,6 +408,7 @@ def run_supplier_selection(
             delivery_city=delivery_city,
             due_date=due_date,
             today=today,
+            exclude_order_id=order.id,
         )
         earliest_possible_delivery: date | None = fastest_sim["expected_delivery_date"]
     else:

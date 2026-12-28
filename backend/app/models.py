@@ -335,6 +335,25 @@ class Order(Base):
         cascade="all, delete-orphan",
         order_by="Quotation.id.desc()",
     )
+    inventory_reservations: Mapped[list[InventoryReservation]] = relationship(
+        back_populates="order",
+        cascade="all, delete-orphan",
+    )
+    production_request: Mapped[ProductionRequest | None] = relationship(
+        back_populates="order",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
+    purchase_orders: Mapped[list[PurchaseOrder]] = relationship(
+        back_populates="order",
+        cascade="all, delete-orphan",
+        order_by="PurchaseOrder.id.asc()",
+    )
+    invoices: Mapped[list[Invoice]] = relationship(
+        back_populates="order",
+        cascade="all, delete-orphan",
+        order_by="Invoice.id.asc()",
+    )
 
 
 class OrderItem(Base):
@@ -540,3 +559,166 @@ class Quotation(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
 
     order: Mapped[Order] = relationship(back_populates="quotations")
+
+
+RESERVATION_STATUSES = ("active", "released", "consumed")
+RESERVATION_STATUS_CHECK_SQL = "status IN (" + ", ".join(f"'{s}'" for s in RESERVATION_STATUSES) + ")"
+
+
+class InventoryReservation(Base):
+    __tablename__ = "inventory_reservations"
+    __table_args__ = (
+        UniqueConstraint("order_id", "inventory_id", name="uq_reservation_order_inventory"),
+        CheckConstraint(RESERVATION_STATUS_CHECK_SQL, name="ck_reservation_status"),
+        CheckConstraint("quantity >= 0", name="ck_reservation_qty_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    inventory_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("inventory.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    item_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    product_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("products.id", ondelete="SET NULL"), nullable=True
+    )
+    raw_material_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("raw_materials.id", ondelete="SET NULL"), nullable=True
+    )
+    quantity: Mapped[Decimal] = mapped_column(Numeric(12, 4, asdecimal=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active", index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
+    released_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    consumed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+    order: Mapped[Order] = relationship(back_populates="inventory_reservations")
+    inventory: Mapped[Inventory] = relationship()
+
+
+PR_STATUSES = ("pending", "in_production", "completed", "cancelled")
+PR_STATUS_CHECK_SQL = "status IN (" + ", ".join(f"'{s}'" for s in PR_STATUSES) + ")"
+
+
+class ProductionRequest(Base):
+    __tablename__ = "production_requests"
+    __table_args__ = (
+        CheckConstraint(PR_STATUS_CHECK_SQL, name="ck_pr_status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    pr_number: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="pending", index=True)
+    items_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    timeline_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    completion_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    expected_delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    delivery_warning: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
+    cancelled_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+    order: Mapped[Order] = relationship(back_populates="production_request")
+
+
+PO_STATUSES = (
+    "draft",
+    "sending",
+    "sent",
+    "simulated",
+    "send_failed",
+    "received",
+    "cancellation_needed",
+    "cancelled",
+)
+PO_STATUS_CHECK_SQL = "status IN (" + ", ".join(f"'{s}'" for s in PO_STATUSES) + ")"
+
+
+class PurchaseOrder(Base):
+    __tablename__ = "purchase_orders"
+    __table_args__ = (
+        UniqueConstraint("order_id", "supplier_id", name="uq_po_order_supplier"),
+        CheckConstraint(PO_STATUS_CHECK_SQL, name="ck_po_status"),
+        CheckConstraint("subtotal >= 0 AND total_amount >= 0", name="ck_po_amounts_non_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    po_number: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    supplier_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("suppliers.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft", index=True)
+    items_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    expected_arrival_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    payment_terms: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    received_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    sent_message_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    send_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
+
+    order: Mapped[Order] = relationship(back_populates="purchase_orders")
+    supplier: Mapped[Supplier] = relationship()
+
+
+INVOICE_TYPES = ("proforma", "tax")
+INVOICE_TYPE_CHECK_SQL = "invoice_type IN ('proforma', 'tax')"
+INVOICE_STATUSES = ("draft", "sending", "sent", "simulated", "send_failed", "issued", "cancelled")
+INVOICE_STATUS_CHECK_SQL = "status IN (" + ", ".join(f"'{s}'" for s in INVOICE_STATUSES) + ")"
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+    __table_args__ = (
+        UniqueConstraint("order_id", "invoice_type", name="uq_invoice_order_type"),
+        CheckConstraint(INVOICE_TYPE_CHECK_SQL, name="ck_invoice_type"),
+        CheckConstraint(INVOICE_STATUS_CHECK_SQL, name="ck_invoice_status"),
+        CheckConstraint(
+            "subtotal >= 0 AND gst_amount >= 0 AND total_amount >= 0 "
+            "AND advance_amount >= 0 AND balance_amount >= 0 AND amount_due_now >= 0",
+            name="ck_invoice_amounts_non_negative",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    invoice_number: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    order_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    quotation_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("quotations.id", ondelete="SET NULL"), nullable=True
+    )
+    invoice_type: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft", index=True)
+    hsn_code: Mapped[str] = mapped_column(String(20), nullable=False, default="4819")
+    items_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    subtotal: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    gst_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2, asdecimal=True), nullable=False)
+    gst_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    advance_percent: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2, asdecimal=True), nullable=False, default=Decimal("50.00")
+    )
+    advance_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    balance_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    amount_due_now: Mapped[Decimal] = mapped_column(Numeric(12, 2, asdecimal=True), nullable=False)
+    dispatched_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    sent_message_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    send_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, nullable=False)
+
+    order: Mapped[Order] = relationship(back_populates="invoices")

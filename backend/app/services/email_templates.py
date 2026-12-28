@@ -20,6 +20,9 @@ BADGE_STYLES: dict[str, tuple[str, str]] = {
     "ORDER RECEIVED": ("#d1fae5", "#065f46"),
     "ACTION NEEDED": ("#fef3c7", "#92400e"),
     "QUOTATION READY": ("#dbeafe", "#1e40af"),
+    "PURCHASE ORDER": ("#dbeafe", "#1e40af"),
+    "PROFORMA INVOICE": ("#fef3c7", "#92400e"),
+    "TAX INVOICE": ("#d1fae5", "#065f46"),
     "UPDATE": ("#e2e8f0", "#334155"),
 }
 
@@ -444,3 +447,126 @@ def render_generic_email(
         title=subject or "Order Update",
         body_html=body_html,
     )
+
+
+def render_purchase_order_email(
+    *,
+    settings: Settings,
+    supplier_name: str,
+    po_number: str,
+    order_number: str,
+    expected_arrival_date: str | None,
+    payment_terms: str | None,
+    items: list[dict[str, Any]],
+    total_amount: Decimal,
+) -> tuple[str, str]:
+    plain_lines = [
+        f"Dear {supplier_name},",
+        "",
+        f"Please find attached Purchase Order {po_number} (ref {order_number}).",
+        f"Expected Arrival: {expected_arrival_date or 'TBD'}",
+        f"Payment Terms: {payment_terms or 'Standard'}",
+        "",
+    ]
+    for it in items:
+        plain_lines.append(
+            f"- {it['code']} | {it['name']} | Qty: {it['purchase_qty']} {it['unit']} | "
+            f"Rate: INR {Decimal(str(it['unit_cost'])):.2f} | Amount: INR {Decimal(str(it['line_total'])):.2f}"
+        )
+    plain_lines.extend(["", f"Total Purchase Value: INR {total_amount:.2f}", "", f"Regards,\n{settings.company_name}"])
+    plain_text = "\n".join(plain_lines)
+
+    item_rows_html = "".join(
+        f'<tr>'
+        f'<td style="padding:7px 8px;border-bottom:1px solid {BORDER_COLOR};font-size:12px;font-weight:bold;">{_esc(it["code"])}</td>'
+        f'<td style="padding:7px 8px;border-bottom:1px solid {BORDER_COLOR};font-size:12px;">{_esc(it["name"])}</td>'
+        f'<td style="padding:7px 8px;border-bottom:1px solid {BORDER_COLOR};font-size:12px;text-align:right;">{_esc(it["purchase_qty"])} {_esc(it["unit"])}</td>'
+        f'<td style="padding:7px 8px;border-bottom:1px solid {BORDER_COLOR};font-size:12px;text-align:right;font-weight:bold;">{Decimal(str(it["line_total"])):.2f}</td>'
+        f'</tr>'
+        for it in items
+    )
+    body_html = (
+        f'<p style="margin:0 0 10px 0;">Dear {_esc(supplier_name)},</p>'
+        f'<p style="margin:0 0 12px 0;">Please find attached our Purchase Order <strong>{_esc(po_number)}</strong>.</p>'
+        f'{_render_kv_table([("PO Number", _esc(po_number)), ("Order Ref", _esc(order_number)), ("Expected Arrival", _esc(expected_arrival_date or "TBD")), ("Payment Terms", _esc(payment_terms or "Standard"))])}'
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid {BORDER_COLOR};border-collapse:collapse;">'
+        f'<tr>'
+        f'<th align="left" style="background-color:{HEADER_BG};color:#fff;padding:7px 8px;font-size:11px;">Code</th>'
+        f'<th align="left" style="background-color:{HEADER_BG};color:#fff;padding:7px 8px;font-size:11px;">Material</th>'
+        f'<th align="right" style="background-color:{HEADER_BG};color:#fff;padding:7px 8px;font-size:11px;">Qty</th>'
+        f'<th align="right" style="background-color:{HEADER_BG};color:#fff;padding:7px 8px;font-size:11px;">Amount</th>'
+        f'</tr>'
+        f'{item_rows_html}'
+        f'</table>'
+        f'<p style="margin:12px 0 0 0;font-size:15px;font-weight:bold;text-align:right;">Total: INR {total_amount:.2f}</p>'
+    )
+    html_body = _render_shell(
+        settings=settings,
+        badge_label="PURCHASE ORDER",
+        title=f"Purchase Order {po_number}",
+        body_html=body_html,
+    )
+    return plain_text, html_body
+
+
+def render_invoice_email(
+    *,
+    settings: Settings,
+    customer_name: str,
+    invoice_number: str,
+    invoice_type: str,
+    order_number: str,
+    hsn_code: str,
+    subtotal: Decimal,
+    gst_rate: Decimal,
+    gst_amount: Decimal,
+    total_amount: Decimal,
+    advance_percent: Decimal,
+    advance_amount: Decimal,
+    balance_amount: Decimal,
+    amount_due_now: Decimal,
+) -> tuple[str, str]:
+    is_tax = invoice_type == "tax"
+    badge = "TAX INVOICE" if is_tax else "PROFORMA INVOICE"
+    title_label = "Dispatch Notification & Tax Invoice" if is_tax else "Proforma Invoice (50% Advance)"
+    intro_text = (
+        f"Your order {order_number} has been dispatched. Please find attached Tax Invoice {invoice_number}."
+        if is_tax
+        else f"Please find attached {title_label} {invoice_number} for order {order_number}."
+    )
+    advance_label = f"Advance as per proforma ({advance_percent:.0f}%)"
+    due_label = "Balance Due" if is_tax else f"Advance Due Now ({advance_percent:.0f}%)"
+
+    plain_text = "\n".join(
+        [
+            f"Dear {customer_name},",
+            "",
+            intro_text,
+            f"Subtotal: INR {subtotal:.2f}",
+            f"GST ({gst_rate:.2f}%, HSN {hsn_code}): INR {gst_amount:.2f}",
+            f"Total Amount: INR {total_amount:.2f}",
+            f"{advance_label}: INR {advance_amount:.2f}",
+            f"Balance: INR {balance_amount:.2f}",
+            f"{due_label}: INR {amount_due_now:.2f}",
+            "",
+            "Regards,",
+            settings.company_name,
+        ]
+    )
+    body_html = (
+        f'<p style="margin:0 0 10px 0;">Dear {_esc(customer_name)},</p>'
+        f'<p style="margin:0 0 12px 0;">{_esc(intro_text)}</p>'
+        f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0;background-color:#f0fdf4;border:1px solid #86efac;border-radius:8px;">'
+        f'<tr><td align="center" style="padding:14px;">'
+        f'<div style="font-size:11px;font-weight:bold;text-transform:uppercase;color:#166534;">{_esc(due_label)}</div>'
+        f'<div style="font-size:26px;font-weight:bold;color:#065f46;margin-top:3px;">INR {amount_due_now:.2f}</div>'
+        f'</td></tr></table>'
+        f'{_render_kv_table([("Invoice Number", _esc(invoice_number)), ("Order Ref", _esc(order_number)), ("HSN Code", _esc(hsn_code)), ("Subtotal", f"INR {subtotal:.2f}"), (f"GST ({gst_rate:.2f}%)", f"INR {gst_amount:.2f}"), ("Grand Total", f"INR {total_amount:.2f}"), (advance_label, f"INR {advance_amount:.2f}"), ("Balance", f"INR {balance_amount:.2f}")])}'
+    )
+    html_body = _render_shell(
+        settings=settings,
+        badge_label=badge,
+        title=f"{title_label} — {invoice_number}",
+        body_html=body_html,
+    )
+    return plain_text, html_body

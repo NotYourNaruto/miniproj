@@ -14,6 +14,7 @@ from app.config import get_settings
 from app.models import (
     BillOfMaterial,
     Inventory,
+    InventoryReservation,
     Machine,
     MachineBooking,
     Order,
@@ -82,23 +83,27 @@ def simulate_production_and_delivery(
     delivery_city: str | None,
     due_date: date | None,
     today: date | None = None,
+    exclude_order_id: int | None = None,
 ) -> dict[str, Any]:
-    """Read-only sequential production + transit simulator reused by Task 3 and Task 4.
+    """Read-only sequential production + transit simulator reused by Tasks 3, 4, and 6.
 
+    When exclude_order_id is set, ignores that order's own existing machine_bookings.
     Never writes to machine_bookings or inventory.
     """
     ref_today = today or start_date
     total_to_produce = sum(qty for _prod, qty in items_to_produce)
 
-    existing_bookings = db.scalars(
-        select(MachineBooking).where(MachineBooking.date >= start_date)
-    ).all()
+    bk_stmt = select(MachineBooking).where(MachineBooking.date >= start_date)
+    if exclude_order_id is not None:
+        bk_stmt = bk_stmt.where(MachineBooking.order_id != exclude_order_id)
+    existing_bookings = db.scalars(bk_stmt).all()
     booked_units_map: dict[tuple[int, date], int] = {}
     for bk in existing_bookings:
         key = (bk.machine_id, bk.date)
         booked_units_map[key] = booked_units_map.get(key, 0) + bk.booked_units
 
     virtual_minutes_used: dict[tuple[int, date], Decimal] = {}
+    daily_allocations: list[dict[str, Any]] = []
     timeline: list[dict[str, Any]] = []
     machine_issues: list[str] = []
     reasons: list[str] = []
@@ -185,6 +190,13 @@ def simulate_production_and_delivery(
                     alloc = min(remaining, free_units)
                     run_mins = (Decimal(alloc) / daily_cap) * SHIFT_MINUTES_PER_DAY
                     virtual_minutes_used[key] = extra_mins + setup_mins + run_mins
+                    daily_allocations.append(
+                        {
+                            "machine_id": machine.id,
+                            "date": cur_day,
+                            "booked_units": alloc,
+                        }
+                    )
                     remaining -= alloc
                     days_used += 1
                     if step_start is None:
@@ -278,6 +290,7 @@ def simulate_production_and_delivery(
 
     return {
         "timeline": timeline,
+        "daily_allocations": daily_allocations,
         "machine_issues": machine_issues,
         "reasons": reasons,
         "cause_phrases": cause_phrases,
@@ -336,6 +349,18 @@ def run_feasibility_check(
         if inv.raw_material_id is not None
     }
 
+    # Preload this order's own active reservations so feasibility excludes its own holds
+    own_reserved_by_inv: dict[int, Decimal] = {}
+    for res in db.scalars(
+        select(InventoryReservation).where(
+            InventoryReservation.order_id == order.id,
+            InventoryReservation.status == "active",
+        )
+    ).all():
+        own_reserved_by_inv[res.inventory_id] = (
+            own_reserved_by_inv.get(res.inventory_id, Decimal("0")) + res.quantity
+        )
+
     item_results: list[dict[str, Any]] = []
     material_needs: dict[int, dict[str, Any]] = {}
     items_to_produce: list[tuple[Product, int]] = []
@@ -348,7 +373,8 @@ def run_feasibility_check(
         inv = fg_inventory.get(item.product_id)
         if inv is not None:
             on_hand = inv.quantity_on_hand
-            reserved = inv.quantity_reserved
+            own_res = own_reserved_by_inv.get(inv.id, Decimal("0"))
+            reserved = max(Decimal("0"), inv.quantity_reserved - own_res)
             available_dec = max(Decimal("0"), on_hand - reserved)
         else:
             on_hand = Decimal("0")
@@ -390,7 +416,12 @@ def run_feasibility_check(
                 if entry is None:
                     rm_inv = rm_inventory.get(rm.id)
                     rm_on_hand = rm_inv.quantity_on_hand if rm_inv else Decimal("0")
-                    rm_reserved = rm_inv.quantity_reserved if rm_inv else Decimal("0")
+                    own_rm_res = own_reserved_by_inv.get(rm_inv.id, Decimal("0")) if rm_inv else Decimal("0")
+                    rm_reserved = (
+                        max(Decimal("0"), rm_inv.quantity_reserved - own_rm_res)
+                        if rm_inv
+                        else Decimal("0")
+                    )
                     rm_avail = max(Decimal("0"), rm_on_hand - rm_reserved).quantize(
                         QTY_QUANT, rounding=ROUND_HALF_UP
                     )
@@ -452,6 +483,7 @@ def run_feasibility_check(
         delivery_city=delivery_city,
         due_date=due_date,
         today=today,
+        exclude_order_id=order.id,
     )
 
     earliest_completion_date: date | None = sim["earliest_completion_date"]

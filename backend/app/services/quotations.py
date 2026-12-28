@@ -718,4 +718,16 @@ def handle_quotation_customer_reply(
 
     db.commit()
     db.refresh(msg)
+
+    # Task 6: automatically execute fulfillment on acceptance (never undo acceptance on failure)
+    if decision == "accepted":
+        try:
+            from app.services.fulfillment import execute_order_fulfillment
+
+            execute_order_fulfillment(db, order.id, settings=settings)
+        except Exception as exc:
+            logger.warning("Automatic fulfillment failed for order %s: %s", order.order_number, exc)
+            db.rollback()
+            db.refresh(msg)
+
     return msg

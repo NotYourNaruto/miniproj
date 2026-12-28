@@ -51,6 +51,7 @@ export default function FeasibilityCard({
   const hasSavedOverrides = sr && Object.keys(sr.overrides_json || {}).length > 0;
   const draftChanged =
     JSON.stringify(draftOverrides) !== JSON.stringify(sr?.overrides_json || {});
+  const hideRecheck = ["shipped", "delivered", "cancelled"].includes(order.status);
 
   return (
     <div className="feasibility-card">
@@ -73,14 +74,22 @@ export default function FeasibilityCard({
             </div>
           )}
         </div>
-        <button className="btn primary" onClick={() => onRecheck(order.id)} disabled={rechecking}>
-          {rechecking ? "Checking…" : "Re-check"}
-        </button>
+        {!hideRecheck && (
+          <button className="btn primary" onClick={() => onRecheck(order.id)} disabled={rechecking}>
+            {rechecking ? "Checking…" : "Re-check"}
+          </button>
+        )}
       </div>
 
       {!f ? (
         <p className="muted small" style={{ margin: "0.5rem 0 0" }}>
-          No feasibility check saved for this order yet. Click <strong>Re-check</strong> to run it.
+          {hideRecheck ? (
+            "No feasibility check saved for this order."
+          ) : (
+            <>
+              No feasibility check saved for this order yet. Click <strong>Re-check</strong> to run it.
+            </>
+          )}
         </p>
       ) : (
         <>
